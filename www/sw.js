@@ -1,30 +1,32 @@
 /**
  * Service Worker — офлайн-режим PWA.
  *
- * Особенности:
- *  - precache только локальных файлов (чужие origin'ы в addAll() ломали установку);
- *  - Tailwind CDN и Google Fonts кэшируются runtime-запросом (opaque response),
- *    чтобы интерфейс оставался оформленным без сети;
- *  - навигация — network-first с откатом на index.html;
- *  - статика — cache-first с обновлением в фоне.
+ * Все ресурсы локальные: Tailwind собран заранее (www/css/tailwind.css),
+ * шрифты Inter лежат в www/assets/fonts. Внешних CDN больше нет, поэтому
+ * кэширование сводится к precache локальных файлов и runtime-кэшу статики.
  */
 
-const CACHE_VERSION = 'night-chess-pro-v1.0.4';
+const CACHE_VERSION = 'night-chess-pro-v1.0.5';
+
+const FONT_FILES = [
+  './assets/fonts/inter-cyrillic-ext-wght-normal.woff2',
+  './assets/fonts/inter-cyrillic-wght-normal.woff2',
+  './assets/fonts/inter-latin-ext-wght-normal.woff2',
+  './assets/fonts/inter-latin-wght-normal.woff2',
+];
 
 const PRECACHE = [
   './',
   './index.html',
+  './css/fonts.css',
+  './css/tailwind.css',
   './css/style.css',
   './js/app.js',
   './manifest.json',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './sw.js',
-];
-
-const RUNTIME_PRECACHE = [
-  'https://cdn.tailwindcss.com',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap',
+  ...FONT_FILES,
 ];
 
 self.addEventListener('install', (event) => {
@@ -37,16 +39,6 @@ self.addEventListener('install', (event) => {
             await cache.add(new Request(url, { cache: 'reload' }));
           } catch (err) {
             console.warn('Не удалось закэшировать', url, err);
-          }
-        })
-      );
-      await Promise.all(
-        RUNTIME_PRECACHE.map(async (url) => {
-          try {
-            const response = await fetch(url, { mode: 'no-cors' });
-            await cache.put(url, response);
-          } catch (err) {
-            console.warn('Не удалось закэшировать внешний ресурс', url, err);
           }
         })
       );
@@ -71,7 +63,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Навигация: сеть, при ошибке — кэш или index.html.
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Навигация: сначала сеть, при ошибке — кэш или index.html.
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
@@ -81,38 +78,29 @@ self.addEventListener('fetch', (event) => {
           cache.put('./index.html', fresh.clone());
           return fresh;
         } catch (err) {
-          const cached = (await caches.match(request)) || (await caches.match('./index.html'));
-          return cached || Response.error();
+          return (await caches.match(request)) || (await caches.match('./index.html')) || Response.error();
         }
       })()
     );
     return;
   }
 
-  const url = new URL(request.url);
-  if (!/^https?:$/.test(url.protocol)) {
-    return;
-  }
-
-  const sameOrigin = url.origin === self.location.origin;
-
+  // Статика: cache-first с фоновым обновлением.
   event.respondWith(
     (async () => {
       const cached = await caches.match(request);
       if (cached) {
         return cached;
       }
-
       try {
         const response = await fetch(request);
-        // same-origin — обычные ответы; cross-origin — в том числе opaque (CDN/шрифты).
-        if (sameOrigin ? response.ok : response.type === 'opaque' || response.ok) {
+        if (response.ok) {
           const cache = await caches.open(CACHE_VERSION);
           cache.put(request, response.clone());
         }
         return response;
       } catch (err) {
-        return (await caches.match(request)) || Response.error();
+        return Response.error();
       }
     })()
   );

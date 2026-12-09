@@ -18,6 +18,10 @@
  * 1. ПАЛИТРЫ ДОСКИ (5 ТЕМ) И ФИГУР (3 ВЫСОКОКОНТРАСТНЫХ СТИЛЯ)
  * ============================================================================
  */
+// Ключ автосохранения текущей партии (переживает перезапуск приложения)
+const CURRENT_GAME_KEY = 'chess_current_game';
+const CURRENT_GAME_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 const BOARD_THEMES = {
     classic_wood: {
         name: 'Классическое дерево',
@@ -3726,6 +3730,8 @@ class ChessProApp {
         this.pendingPromotion = null;
         this.gameEndedRecorded = false;
         this.dragSourceSquare = null;
+        this.pointerDrag = null;
+        this.suppressClicksUntil = 0;
 
         // Защита таймеров
         this.activeTimer = null;
@@ -3770,6 +3776,8 @@ class ChessProApp {
         this.manualGameOver = null;
 
         this.initBoardThemeSwatches();
+        const themeLabel = document.getElementById('board-theme-label');
+        if (themeLabel) themeLabel.textContent = `Вид доски (${Object.keys(BOARD_THEMES).length} тем)`;
         this.applyBoardTheme(this.boardTheme);
         this.applyPieceStyleUI();
         this.syncDiffUI();
@@ -3781,7 +3789,9 @@ class ChessProApp {
         this.renderLessonList();
         this.renderSavedGamesList();
         this.bindEvents();
-        this.startNewGame();
+        if (!this.restoreCurrentGame()) {
+            this.startNewGame();
+        }
     }
 
     syncVolumeUI() {
@@ -4082,8 +4092,11 @@ ${gameObj.pgn}`
 
     switchMode(newMode, options = {}) {
         // Если уходим из партии с ИИ, где сделано >= 4 полуходов, автоматически сохраняем её в архив
-        if (this.mode === 'play' && this.engine.moveList.length >= 4 && !this.gameEndedRecorded) {
-            this.saveCurrentGameToArchive();
+        if (this.mode === 'play') {
+            if (this.engine.moveList.length >= 4 && !this.gameEndedRecorded) {
+                this.saveCurrentGameToArchive();
+            }
+            this.persistCurrentGame();
         }
 
         this.cancelTimers();
@@ -4116,6 +4129,7 @@ ${gameObj.pgn}`
 
         if (newMode === 'play') {
             if (options.keepPosition) {
+                this.clearCurrentGame();
                 this.playerColor = options.side || this.engine.turn;
                 this.boardFlipped = (this.playerColor === 'b');
                 this.gameEndedRecorded = false;
@@ -4128,7 +4142,7 @@ ${gameObj.pgn}`
                     this.triggerAiTurn();
                 }
                 this.startClockLoop();
-            } else {
+            } else if (!this.restoreCurrentGame()) {
                 this.startNewGame();
             }
         } else if (newMode === 'trainer') {
@@ -4187,6 +4201,19 @@ ${gameObj.pgn}`
             if (e.key === 'ArrowLeft') { e.preventDefault(); this.stepPly(-1); }
             else if (e.key === 'ArrowRight') { e.preventDefault(); this.stepPly(1); }
         });
+
+        // В фоне часы не идут (иначе Android «съедает» время, пока приложение свёрнуто)
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                this.stopClockLoop();
+                this.persistCurrentGame();
+            } else if (this.mode === 'play' && this.timeControl !== 'none' &&
+                       !this.manualGameOver && !this.engine.getGameStatus().over) {
+                this.lastClockTick = Date.now();
+                this.startClockLoop();
+            }
+        });
+        window.addEventListener('pagehide', () => this.persistCurrentGame());
 
         // Шапка: Переворот, Звук, Громкость, FEN
         document.getElementById('flip-btn').addEventListener('click', () => {
@@ -4294,6 +4321,7 @@ ${gameObj.pgn}`
                 this.difficulty = Number(btn.dataset.diff);
                 localStorage.setItem('chess_diff', this.difficulty);
                 this.syncDiffUI();
+                this.persistCurrentGame();
             });
         });
 
@@ -4516,10 +4544,129 @@ ${gameObj.pgn}`
     /* ========================================================================
        РЕЖИМ 1: ИГРА С ИИ
        ======================================================================== */
+    /* ------------------------------------------------------------------------
+       АВТОСОХРАНЕНИЕ ТЕКУЩЕЙ ПАРТИИ (переживает перезапуск приложения)
+       ---------------------------------------------------------------------- */
+    clockBaseMs() {
+        const minsMap = { '3+2': 3 * 60000, '5+3': 5 * 60000, '10+0': 10 * 60000 };
+        return minsMap[this.timeControl] || 0;
+    }
+
+    buildPgnWithFen() {
+        const pgn = this.engine.toPGN();
+        if (!pgn) return '';
+        const initialFen = this.engine.initialState ? (() => {
+            const tmp = new ChessEngine();
+            tmp.restoreState(this.engine.initialState);
+            return tmp.toFEN();
+        })() : null;
+        const isStandard = !initialFen ||
+            initialFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
+        return isStandard ? pgn : `[FEN "${initialFen}"]\n${pgn}`;
+    }
+
+    persistCurrentGame() {
+        if (this.mode !== 'play') return;
+        if (this.engine.moveList.length === 0) return;
+        if (this.gameEndedRecorded || this.manualGameOver) return;
+        if (this.engine.getGameStatus().over) return;
+
+        try {
+            const payload = {
+                version: 1,
+                savedAt: Date.now(),
+                pgn: this.buildPgnWithFen(),
+                playerColor: this.playerColor,
+                sidePreference: this.sidePreference,
+                difficulty: this.difficulty,
+                timeControl: this.timeControl,
+                whiteTimeMs: this.whiteTimeMs,
+                blackTimeMs: this.blackTimeMs,
+                boardFlipped: this.boardFlipped,
+            };
+            localStorage.setItem(CURRENT_GAME_KEY, JSON.stringify(payload));
+        } catch (e) {
+            // квота localStorage — не критично для игры
+        }
+    }
+
+    clearCurrentGame() {
+        try {
+            localStorage.removeItem(CURRENT_GAME_KEY);
+        } catch (e) {
+            // ignore
+        }
+    }
+
+    restoreCurrentGame() {
+        let saved = null;
+        try {
+            saved = JSON.parse(localStorage.getItem(CURRENT_GAME_KEY) || 'null');
+        } catch (e) {
+            saved = null;
+        }
+
+        if (!saved || !saved.pgn) {
+            this.clearCurrentGame();
+            return false;
+        }
+        if (!saved.savedAt || Date.now() - saved.savedAt > CURRENT_GAME_TTL_MS) {
+            this.clearCurrentGame();
+            return false;
+        }
+
+        const result = this.engine.loadPGN(saved.pgn);
+        if (!result.ok || this.engine.moveList.length === 0 || this.engine.getGameStatus().over) {
+            this.clearCurrentGame();
+            return false;
+        }
+
+        this.mode = 'play';
+        this.playerColor = saved.playerColor === 'b' ? 'b' : 'w';
+        this.sidePreference = saved.sidePreference || this.playerColor;
+        const savedDifficulty = Number(saved.difficulty);
+        if (savedDifficulty >= 1 && savedDifficulty <= 4) {
+            this.difficulty = savedDifficulty;
+        }
+        this.timeControl = saved.timeControl || 'none';
+        const base = this.clockBaseMs();
+        this.whiteTimeMs = Number.isFinite(saved.whiteTimeMs) ? saved.whiteTimeMs : base;
+        this.blackTimeMs = Number.isFinite(saved.blackTimeMs) ? saved.blackTimeMs : base;
+        this.boardFlipped = typeof saved.boardFlipped === 'boolean'
+            ? saved.boardFlipped
+            : this.playerColor === 'b';
+
+        this.viewPly = null;
+        this.selectedSquare = null;
+        this.legalMovesForSelected = [];
+        this.hintMove = null;
+        this.pendingPromotion = null;
+        this.isAiThinking = false;
+        this.manualGameOver = null;
+        this.gameEndedRecorded = false;
+        this.promoModalEl.classList.add('hidden');
+
+        const lastEntry = this.engine.history[this.engine.history.length - 1];
+        this.lastMove = lastEntry ? lastEntry.move : null;
+
+        this.syncDiffUI();
+        this.updatePlayerLabels();
+        this.renderAll();
+        this.renderClocks();
+        this.lastClockTick = Date.now();
+        this.startClockLoop();
+
+        if (this.engine.turn !== this.playerColor) {
+            this.triggerAiTurn();
+        }
+        return true;
+    }
+
     startNewGame() {
         if (this.engine.moveList.length >= 4 && !this.gameEndedRecorded) {
             this.saveCurrentGameToArchive();
         }
+        this.clearCurrentGame();
         this.cancelTimers();
         this.sessionId++;
         this.viewPly = null;
@@ -4555,8 +4702,7 @@ ${gameObj.pgn}`
 
     setupClocksForNewGame() {
         this.stopClockLoop();
-        const minsMap = { '3+2': 3 * 60000, '5+3': 5 * 60000, '10+0': 10 * 60000 };
-        const baseMs = minsMap[this.timeControl] || 0;
+        const baseMs = this.clockBaseMs();
         this.whiteTimeMs = baseMs;
         this.blackTimeMs = baseMs;
         this.lastClockTick = Date.now();
@@ -4595,6 +4741,7 @@ ${gameObj.pgn}`
                     this.updateScoreBadge();
                     this.saveCurrentGameToArchive(null, winner === this.playerColor ? 'Победа (время)' : 'Поражение (время)');
                 }
+                this.clearCurrentGame();
                 this.updateStatusBanner();
             }
         }, 150);
@@ -4631,6 +4778,7 @@ ${gameObj.pgn}`
             this.updateScoreBadge();
             this.saveCurrentGameToArchive(null, 'Сдача');
         }
+        this.clearCurrentGame();
         this.updateStatusBanner();
     }
 
@@ -4648,6 +4796,7 @@ ${gameObj.pgn}`
                 this.updateScoreBadge();
                 this.saveCurrentGameToArchive(null, 'Ничья');
             }
+            this.clearCurrentGame();
             this.updateStatusBanner();
         } else {
             this.statusTextEl.textContent = 'ИИ отклонил ничью (позиция не равная)';
@@ -4763,6 +4912,12 @@ ${gameObj.pgn}`
         const prevEntry = this.engine.history[this.engine.history.length - 1];
         this.lastMove = prevEntry ? prevEntry.move : null;
         this.renderAll();
+
+        if (this.engine.moveList.length === 0) {
+            this.clearCurrentGame();
+        } else {
+            this.persistCurrentGame();
+        }
 
         if (this.engine.turn !== this.playerColor && !this.engine.getGameStatus().over) {
             this.triggerAiTurn();
@@ -6214,6 +6369,7 @@ ${gameObj.pgn}`
 
     handleSquareClick(r, c) {
         if (this.pendingPromotion) return;
+        if (this.suppressClicksUntil && Date.now() < this.suppressClicksUntil) return;
 
         // ВАЖНО: сначала проверяем режим 'review', ДО проверки `this.isViewingHistory()`,
         // иначе при нажатии на фигуру на выбранном ходу истории срабатывало `goToPly(last)`!
@@ -6313,6 +6469,91 @@ ${gameObj.pgn}`
         }
     }
 
+    clearDragOver() {
+        this.boardEl.querySelectorAll('.sq-drag-over').forEach((el) => el.classList.remove('sq-drag-over'));
+    }
+
+    startPointerDrag(event, r, c, side) {
+        if (event.button !== undefined && event.button !== 0) return;
+        if (this.pointerDrag) return;
+        if (this.suppressClicksUntil && Date.now() < this.suppressClicksUntil) return;
+
+        const activeEng = this.getActivePlayEngine();
+        sound.init();
+        this.dragSourceSquare = { r, c };
+        this.selectedSquare = { r, c };
+        this.hintMove = null;
+        this.legalMovesForSelected = activeEng.getLegalMoves(side)
+            .filter((m) => m.from.r === r && m.from.c === c);
+
+        const drag = { startX: event.clientX, startY: event.clientY, moved: false, target: null };
+        this.pointerDrag = drag;
+
+        const findSquare = (e) => {
+            if (typeof document.elementFromPoint !== 'function') return null;
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            return el && el.closest ? el.closest('.square') : null;
+        };
+
+        const onMove = (e) => {
+            if (this.pointerDrag !== drag) return;
+            const dx = e.clientX - drag.startX;
+            const dy = e.clientY - drag.startY;
+            if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+            if (!drag.moved) {
+                drag.moved = true;
+                this.renderBoard();
+                this.renderHintArrow();
+            }
+            const squareEl = findSquare(e);
+            this.clearDragOver();
+            if (squareEl) {
+                squareEl.classList.add('sq-drag-over');
+                drag.target = { r: Number(squareEl.dataset.r), c: Number(squareEl.dataset.c) };
+            } else {
+                drag.target = null;
+            }
+            if (e.cancelable) e.preventDefault();
+        };
+
+        const finish = () => {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', finish);
+            document.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('blur', cancel);
+            if (this.pointerDrag !== drag) return;
+            this.pointerDrag = null;
+            this.clearDragOver();
+            if (!drag.moved) {
+                this.dragSourceSquare = null;
+                return; // обычный тап обработает click
+            }
+            this.suppressClicksUntil = Date.now() + 350;
+            if (drag.target) {
+                this.handleDropOnSquare(drag.target.r, drag.target.c);
+            } else {
+                this.dragSourceSquare = null;
+                this.renderBoard();
+            }
+        };
+
+        const cancel = () => {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', finish);
+            document.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('blur', cancel);
+            if (this.pointerDrag === drag) this.pointerDrag = null;
+            this.dragSourceSquare = null;
+            this.clearDragOver();
+            this.renderBoard();
+        };
+
+        document.addEventListener('pointermove', onMove, { passive: false });
+        document.addEventListener('pointerup', finish);
+        document.addEventListener('pointercancel', cancel);
+        window.addEventListener('blur', cancel, { once: true });
+    }
+
     dispatchUserMove(move) {
         if (this.mode === 'review') {
             this.handleReviewSandboxMove(move);
@@ -6404,6 +6645,14 @@ ${gameObj.pgn}`
         });
 
         this.renderAll();
+
+        if (this.mode === 'play') {
+            if (result.isGameOver) {
+                this.clearCurrentGame();
+            } else {
+                this.persistCurrentGame();
+            }
+        }
 
         if (!result.isGameOver && isPlayerMove && this.engine.turn !== this.playerColor) {
             this.triggerAiTurn();
@@ -6697,6 +6946,9 @@ ${gameObj.pgn}`
                 const isLight = (r + c) % 2 === 0;
                 const sq = document.createElement('div');
                 sq.className = `square ${isLight ? 'sq-light' : 'sq-dark'}`;
+                sq.dataset.r = String(r);
+                sq.dataset.c = String(c);
+                sq.dataset.square = files[c] + ranks[r];
 
                 if (showSelection && this.selectedSquare && this.selectedSquare.r === r && this.selectedSquare.c === c) {
                     sq.classList.add('sq-selected');
@@ -6735,27 +6987,8 @@ ${gameObj.pgn}`
                     pWrap.innerHTML = renderPieceSVG(piece, this.pieceStyle, `piece-svg ${isLastDest ? 'piece-animate' : ''}`);
 
                     if (canInteract && piece[0] === allowedSide) {
-                        pWrap.setAttribute('draggable', 'true');
-                        pWrap.addEventListener('dragstart', (e) => {
-                            sound.init();
-                            const activeEng = this.getActivePlayEngine();
-                            this.dragSourceSquare = { r, c };
-                            this.hintMove = null;
-                            this.selectedSquare = { r, c };
-                            this.legalMovesForSelected = activeEng.getLegalMoves(allowedSide)
-                                .filter(m => m.from.r === r && m.from.c === c);
-                            if (e.dataTransfer) {
-                                e.dataTransfer.effectAllowed = 'move';
-                                e.dataTransfer.setData('text/plain', `${r},${c}`);
-                            }
-                            setTimeout(() => {
-                                this.renderHintArrow();
-                            }, 0);
-                        });
-                        pWrap.addEventListener('dragend', () => {
-                            this.dragSourceSquare = null;
-                            this.renderBoard();
-                        });
+                        // Pointer Events работают и мышью, и пальцем (HTML5 drag&drop не работает на touch)
+                        pWrap.addEventListener('pointerdown', (e) => this.startPointerDrag(e, r, c, allowedSide));
                     }
 
                     sq.appendChild(pWrap);
@@ -6775,21 +7008,6 @@ ${gameObj.pgn}`
                         }
                     }
                 }
-
-                sq.addEventListener('dragover', (e) => {
-                    if (this.dragSourceSquare) {
-                        e.preventDefault();
-                        sq.classList.add('sq-drag-over');
-                    }
-                });
-                sq.addEventListener('dragleave', () => {
-                    sq.classList.remove('sq-drag-over');
-                });
-                sq.addEventListener('drop', (e) => {
-                    e.preventDefault();
-                    sq.classList.remove('sq-drag-over');
-                    this.handleDropOnSquare(r, c);
-                });
 
                 sq.addEventListener('click', () => this.handleSquareClick(r, c));
                 this.boardEl.appendChild(sq);

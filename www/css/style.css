@@ -104,6 +104,8 @@ body {
     justify-content: center;
     z-index: 2;
     cursor: grab;
+    touch-action: none; /* pointer-drag не должен скроллить страницу */
+    -webkit-user-drag: none;
 }
 .piece-wrapper:active {
     cursor: grabbing;

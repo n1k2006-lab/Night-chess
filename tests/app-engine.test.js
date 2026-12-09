@@ -51,6 +51,29 @@ describe('ChessEngine из app.js', () => {
     expect(engine.toFEN()).toBe(before);
   });
 
+  it('сериализует и восстанавливает партию через PGN', () => {
+    const engine = new ChessEngine();
+    [
+      ['e2', 'e4'],
+      ['e7', 'e5'],
+      ['g1', 'f3'],
+      ['b8', 'c6'],
+    ].forEach(([from, to]) => {
+      const move = engine.findLegalMoveByAlgebraic(from, to);
+      expect(move).toBeTruthy();
+      engine.makeMove(move);
+    });
+
+    const fen = engine.toFEN();
+    const pgn = engine.toPGN();
+    expect(pgn).toContain('e4');
+
+    const restored = new ChessEngine();
+    expect(restored.loadPGN(pgn).ok).toBe(true);
+    expect(restored.toFEN()).toBe(fen);
+    expect(restored.moveList).toHaveLength(4);
+  });
+
   it('делает рокировку и снимает права', () => {
     const engine = new ChessEngine();
     engine.loadFEN('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');

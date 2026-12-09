@@ -1,6 +1,6 @@
 {
   "name": "night-chess-pro",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Ночные Шахматы Pro — офлайн и онлайн тренажёр с Stockfish",
   "private": true,
   "scripts": {
@@ -11,7 +11,8 @@
     "test": "vitest run",
     "cap:sync": "npx cap sync android",
     "test:watch": "vitest",
-    "format": "prettier --write \"www/**/*.{js,css,html}\" \"tests/**/*.js\""
+    "format": "prettier --write \"www/**/*.{js,css,html}\" \"tests/**/*.js\"",
+    "css:build": "tailwindcss -i ./src/tailwind.css -o ./www/css/tailwind.css --minify"
   },
   "dependencies": {
     "@capacitor/android": "^6.1.2",
@@ -24,6 +25,7 @@
     "eslint-plugin-html": "^8.1.2",
     "jsdom": "^24.0.0",
     "prettier": "^3.2.5",
+    "tailwindcss": "^3.4.17",
     "vite": "^5.2.0",
     "vitest": "^1.4.0"
   }

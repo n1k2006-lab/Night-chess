@@ -5,9 +5,9 @@
     <meta name="color-scheme" content="dark">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ночные Шахматы Pro — Тренажёр (89 линий), ИИ, Экзамен и Разбор</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="manifest" href="./manifest.json">
+    <link rel="stylesheet" href="./css/fonts.css">
+    <link rel="stylesheet" href="./css/tailwind.css">
     <link rel="stylesheet" href="./css/style.css">
     <link rel="icon" type="image/png" href="./assets/icon-192.png">
     <link rel="apple-touch-icon" href="./assets/icon-192.png">
@@ -290,7 +290,7 @@
                 <!-- 5 тем доски -->
                 <div>
                     <div class="flex items-center justify-between mb-1.5">
-                        <label class="text-xs font-medium text-slate-400">Вид доски (7 тем)</label>
+                        <label id="board-theme-label" class="text-xs font-medium text-slate-400">Вид доски (5 тем)</label>
                         <span id="board-theme-name" class="text-[11px] font-medium text-slate-300">Классическое дерево</span>
                     </div>
                     <div id="board-theme-selector" class="grid grid-cols-5 gap-2"></div>
