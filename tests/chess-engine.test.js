@@ -1,5 +1,5 @@
-import { ChessPosition } from '../www/js/chess-engine.js';
-import { squareToCoord, coordToSquare, squareIndex } from '../www/js/chess-engine.js';
+import { ChessPosition } from '../www/js/legacy/chess-engine.js';
+import { squareToCoord, coordToSquare, squareIndex } from '../www/js/legacy/chess-engine.js';
 
 describe('Шахматные утилиты', () => {
   it('squareToCoord корректно парсит клетку', () => {

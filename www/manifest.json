@@ -1,7 +1,7 @@
 {
   "name": "Ночные Шахматы Pro",
   "short_name": "Шахматы Pro",
-  "description": "Офлайн шахматный тренажёр с Stockfish ИИ, 92 партиями, слепым экзаменом и разбором партий",
+  "description": "Офлайн шахматный тренажёр: 89 линий дебютов и шедевров, 4 уровня ИИ, слепой экзамен и разбор партий",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",
@@ -21,6 +21,11 @@
       "purpose": "any maskable"
     }
   ],
-  "categories": ["games", "board", "education"],
-  "lang": "ru"
+  "categories": [
+    "games",
+    "board",
+    "education"
+  ],
+  "lang": "ru",
+  "scope": "./"
 }

@@ -2,4 +2,6 @@ node_modules/
 android/
 .gradle/
 build/
+dist/
 *.apk
+.DS_Store

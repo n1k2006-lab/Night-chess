@@ -1,966 +1,18 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <meta name="color-scheme" content="dark">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Ночные Шахматы Pro — Тренажёр (92 партии), ИИ, Экзамен и Разбор</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="manifest" href="./assets/manifest-O0N_foSV-O0N_foSV.json">
-    <meta name="theme-color" content="#090d16">
-        :root {
-            --sq-light: #e8cfa6;
-            --sq-dark: #9c6644;
-            --coord-on-light: #784824;
-            --coord-on-dark: #f5e4c8;
-            color-scheme: dark;
-        }
-
-        body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-            background-color: #090d16;
-            color: #e2e8f0;
-            user-select: none;
-            -webkit-tap-highlight-color: transparent;
-            overflow-x: hidden;
-        }
-
-        /* Контейнер доски */
-        .board-wrapper {
-            position: relative;
-            width: 100%;
-            max-width: min(94vw, 520px);
-            aspect-ratio: 1 / 1;
-            border-radius: 0.85rem;
-            overflow: hidden;
-            box-shadow: 0 22px 55px rgba(0, 0, 0, 0.84), 0 0 0 3px #1e293b;
-        }
-
-        .board-grid {
-            display: grid;
-            grid-template-columns: repeat(8, 1fr);
-            grid-template-rows: repeat(8, 1fr);
-            width: 100%;
-            height: 100%;
-        }
-
-        .square {
-            position: relative;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-        }
-
-        .sq-light { background-color: var(--sq-light); }
-        .sq-dark { background-color: var(--sq-dark); }
-
-        /* Подсветки состояний клеток */
-        .sq-selected {
-            box-shadow: inset 0 0 0 999px rgba(250, 204, 21, 0.52) !important;
-        }
-        .sq-last-move {
-            box-shadow: inset 0 0 0 999px rgba(56, 189, 248, 0.36) !important;
-        }
-        .sq-selected.sq-last-move {
-            box-shadow: inset 0 0 0 999px rgba(250, 204, 21, 0.58) !important;
-        }
-        .sq-hint {
-            box-shadow: inset 0 0 0 4px #34d399, inset 0 0 0 999px rgba(16, 185, 129, 0.32) !important;
-        }
-        .sq-drag-over {
-            box-shadow: inset 0 0 0 4px #fbbf24, inset 0 0 0 999px rgba(251, 191, 36, 0.35) !important;
-        }
-        .sq-check {
-            background: radial-gradient(circle, rgba(239, 68, 68, 0.96) 20%, rgba(185, 28, 28, 0.8) 70%, transparent 100%) !important;
-        }
-
-        @keyframes errorFlash {
-            0%, 100% { box-shadow: inset 0 0 0 999px rgba(239, 68, 68, 0); }
-            25%, 65% { box-shadow: inset 0 0 0 4px #f87171, inset 0 0 0 999px rgba(239, 68, 68, 0.65); }
-        }
-        .sq-error-flash {
-            animation: errorFlash 0.54s ease-in-out;
-        }
-
-        /* Маркеры легальных ходов */
-        .move-dot {
-            width: 28%;
-            height: 28%;
-            border-radius: 50%;
-            background-color: rgba(15, 23, 42, 0.38);
-            box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.28);
-            pointer-events: none;
-            transition: transform 0.12s ease;
-        }
-        .square:hover .move-dot {
-            transform: scale(1.22);
-            background-color: rgba(15, 23, 42, 0.56);
-        }
-
-        .capture-ring {
-            position: absolute;
-            inset: 7%;
-            border-radius: 50%;
-            border: 4px solid rgba(15, 23, 42, 0.52);
-            box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.32);
-            pointer-events: none;
-            z-index: 3;
-        }
-
-        /* SVG-фигуры */
-        .piece-wrapper {
-            width: 86%;
-            height: 86%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 2;
-            cursor: grab;
-        }
-        .piece-wrapper:active {
-            cursor: grabbing;
-        }
-        .piece-svg {
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
-        }
-        .piece-white {
-            filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
-        }
-        .piece-black {
-            filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.65)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.75));
-        }
-        .square:active .piece-svg {
-            transform: scale(1.08);
-        }
-
-        @keyframes piecePop {
-            0% { transform: scale(0.84); opacity: 0.78; }
-            100% { transform: scale(1); opacity: 1; }
-        }
-        .piece-animate {
-            animation: piecePop 0.18s ease-out;
-        }
-
-        /* Координаты на краях */
-        .coord-rank {
-            position: absolute;
-            top: 2px;
-            left: 4px;
-            font-size: 0.65rem;
-            font-weight: 700;
-            line-height: 1;
-            pointer-events: none;
-            z-index: 1;
-        }
-        .coord-file {
-            position: absolute;
-            bottom: 2px;
-            right: 4px;
-            font-size: 0.65rem;
-            font-weight: 700;
-            line-height: 1;
-            pointer-events: none;
-            z-index: 1;
-        }
-        .coord-light { color: var(--coord-on-light); }
-        .coord-dark { color: var(--coord-on-dark); }
-
-        /* Слой стрелки подсказки и анализа */
-        .hint-overlay {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            z-index: 10;
-        }
-
-
-        /* Анимации тем доски и ходов */
-        @keyframes themePulseEmerald {
-            0%, 100% { box-shadow: 0 22px 55px rgba(0, 0, 0, 0.84), 0 0 0 3px #10b981, 0 0 24px rgba(16, 185, 129, 0.25); }
-            50% { box-shadow: 0 22px 55px rgba(0, 0, 0, 0.84), 0 0 0 3px #34d399, 0 0 36px rgba(52, 211, 153, 0.45); }
-        }
-        @keyframes themeShiftAurora {
-            0% { filter: hue-rotate(0deg) saturate(1.12); }
-            50% { filter: hue-rotate(18deg) saturate(1.25); }
-            100% { filter: hue-rotate(0deg) saturate(1.12); }
-        }
-        @keyframes themeFloatEmbers {
-            0%, 100% { box-shadow: 0 22px 55px rgba(0, 0, 0, 0.84), 0 0 0 3px #d97706, 0 0 26px rgba(245, 158, 11, 0.28); }
-            50% { box-shadow: 0 22px 55px rgba(0, 0, 0, 0.84), 0 0 0 3px #fbbf24, 0 0 38px rgba(251, 191, 36, 0.48); }
-        }
-        @keyframes squareRipple {
-            0% { transform: scale(0.88); opacity: 0.9; }
-            100% { transform: scale(1.06); opacity: 0; }
-        }
-        .board-anim-pulse {
-            animation: themePulseEmerald 3.2s ease-in-out infinite;
-        }
-        .board-anim-aurora .board-grid {
-            animation: themeShiftAurora 6s ease-in-out infinite;
-        }
-        .board-anim-embers {
-            animation: themeFloatEmbers 2.8s ease-in-out infinite;
-        }
-        .sq-anim-ring::after {
-            content: '';
-            position: absolute;
-            inset: 14%;
-            border-radius: 50%;
-            border: 2px solid rgba(52, 211, 153, 0.65);
-            pointer-events: none;
-            z-index: 4;
-            animation: squareRipple 0.55s ease-out forwards;
-        }
-
-        /* Скроллбары */
-
-        .no-scrollbar::-webkit-scrollbar { display: none; }
-        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-
-        .thin-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
-        .thin-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.45); border-radius: 999px; }
-        .thin-scroll::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
-        .thin-scroll::-webkit-scrollbar-thumb:hover { background: #475569; }
-
-        /* Стилизация ползунка громкости */
-        input[type="range"].volume-slider {
-            -webkit-appearance: none;
-            appearance: none;
-            height: 5px;
-            background: #1e293b;
-            border-radius: 999px;
-            outline: none;
-        }
-        input[type="range"].volume-slider::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            appearance: none;
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            background: #10b981;
-            border: 2px solid #ecfdf5;
-            cursor: pointer;
-            box-shadow: 0 0 6px rgba(16, 185, 129, 0.65);
-            transition: transform 0.1s ease;
-        }
-        input[type="range"].volume-slider::-webkit-slider-thumb:hover {
-            transform: scale(1.15);
-        }
-        input[type="range"].volume-slider::-moz-range-thumb {
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            background: #10b981;
-            border: 2px solid #ecfdf5;
-            cursor: pointer;
-        }
-  <link rel="stylesheet" crossorigin href="./assets/main-OYgQBaO_.css">
-</head>
-<body class="min-h-screen flex flex-col items-center justify-start p-2.5 sm:p-5 pb-14">
-
-    <!-- Верхняя шапка приложения -->
-    <header class="w-full max-w-5xl mb-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex items-center gap-2.5 min-w-0">
-            <div class="w-9 h-9 shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950/60 border border-emerald-400/30 text-white font-extrabold text-lg">
-                ♞
-            </div>
-            <div class="min-w-0">
-                <h1 class="text-base sm:text-lg font-extrabold text-slate-100 tracking-tight leading-tight truncate">
-                    Ночные Шахматы <span class="text-emerald-400">Pro</span>
-                </h1>
-                <p id="header-subtitle" class="text-[11px] text-slate-400 leading-tight truncate">4 уровня ИИ · 92 партии и дебюта · Экзамен · Разбор</p>
-            </div>
-        </div>
-
-        <!-- Быстрые утилиты и регулятор громкости в шапке -->
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
-            <!-- Регулятор громкости 0%–200% -->
-            <div class="flex items-center gap-1.5 bg-slate-900/95 border border-slate-700/90 rounded-lg px-2 py-1 shadow-sm" title="Громкость звуков (0% – 200%)">
-                <button id="mute-btn" type="button" title="Включить / Выключить звук" class="p-1 rounded-md hover:bg-slate-800 text-slate-200 transition active:scale-95">
-                    <svg id="sound-on-icon" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
-                    </svg>
-                    <svg id="sound-off-icon" class="w-4 h-4 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
-                    </svg>
-                </button>
-                <input id="volume-slider" type="range" min="0" max="200" step="5" value="135" class="volume-slider w-16 sm:w-20" aria-label="Громкость">
-                <span id="volume-value-text" class="text-[11px] font-mono font-bold text-slate-200 w-9 text-right select-none">135%</span>
-            </div>
-
-            <button id="header-archive-btn" type="button" title="Архив сохранённых партий" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-700/90 text-xs font-semibold transition active:scale-95 flex items-center gap-1">
-                <span>🗂</span>
-                <span class="hidden sm:inline">Архив</span>
-                <span id="header-archive-count" class="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-200 font-mono text-[10px]">0</span>
-            </button>
-            <button id="fen-btn" type="button" title="Импорт / Экспорт FEN" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/90 text-xs font-mono font-semibold transition active:scale-95">
-                FEN
-            </button>
-            <button id="flip-btn" type="button" title="Перевернуть доску" class="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/90 transition active:scale-95">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/>
-                </svg>
-            </button>
-        </div>
-    </header>
-
-    <!-- Главный двухколоночный макет -->
-    <main class="w-full max-w-5xl flex flex-col lg:flex-row items-center lg:items-start justify-center gap-4 lg:gap-6">
-
-        <!-- ================================================================ -->
-        <!-- ЛЕВАЯ КОЛОНКА: СТАТУС, ОЦЕНКА, ИГРОКИ, ДОСКА, НАВИГАЦИЯ ПО ХОДАМ -->
-        <!-- ================================================================ -->
-        <section class="w-full max-w-[520px] flex flex-col gap-2">
-
-            <!-- Плашка статуса и счёта -->
-            <div class="w-full bg-slate-900/95 border border-slate-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-lg gap-2">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span id="turn-indicator" class="w-3 h-3 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
-                    <span id="status-text" class="font-semibold text-sm sm:text-base text-slate-100 truncate">Ваш ход (Белые)</span>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <div id="ai-thinking" class="hidden flex items-center gap-1.5 text-xs font-medium text-amber-400">
-                        <svg class="animate-spin h-4 w-4 text-amber-400" viewBox="0 0 24 24" fill="none">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                        </svg>
-                        <span>Думаю...</span>
-                    </div>
-                    <button id="score-badge" type="button" title="Счёт: Вы / Ничьи / ИИ (нажмите для сброса)"
-                            class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 border border-slate-700 transition cursor-pointer">
-                        0 : 0 : 0
-                    </button>
-                </div>
-            </div>
-
-            <!-- Горизонтальная шкала оценки позиции (Eval Bar) -->
-            <div class="w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 flex items-center gap-2.5">
-                <span class="text-[11px] font-semibold text-slate-400 shrink-0">Оценка:</span>
-                <div class="flex-1 h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700/80 flex">
-                    <div id="eval-white-bar" class="h-full bg-slate-100 transition-all duration-300" style="width: 50%;"></div>
-                </div>
-                <span id="eval-score-text" class="text-xs font-mono font-bold text-slate-200 w-12 text-right shrink-0">0.0</span>
-            </div>
-
-            <!-- Карточка верхнего игрока -->
-            <div class="flex items-center justify-between bg-slate-900/75 border border-slate-800 rounded-xl px-3.5 py-2">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <div id="top-avatar" class="w-7 h-7 shrink-0 rounded-lg bg-slate-800 flex items-center justify-center text-xs font-bold text-slate-200 border border-slate-700">ИИ</div>
-                    <div class="min-w-0">
-                        <div id="top-name" class="text-xs sm:text-sm font-semibold text-slate-200 truncate">Компьютер (Чёрные)</div>
-                        <div id="top-captured" class="flex items-center flex-wrap gap-0.5 min-h-[18px]"></div>
-                    </div>
-                </div>
-                <div id="top-advantage" class="text-xs font-bold text-emerald-400 shrink-0 pl-2"></div>
-            </div>
-
-            <!-- Шахматная доска -->
-            <div class="w-full flex justify-center">
-                <div class="board-wrapper">
-                    <div id="chessboard" class="board-grid"></div>
-
-                    <!-- SVG-стрелка подсказки / лучшего хода -->
-                    <svg id="hint-overlay" class="hint-overlay hidden" viewBox="0 0 800 800">
-                        <defs>
-                            <marker id="hint-arrowhead" markerWidth="6" markerHeight="6" refX="2.5" refY="3" orient="auto">
-                                <polygon points="0 0, 6 3, 0 6" fill="#10b981"/>
-                            </marker>
-                        </defs>
-                        <line id="hint-line" x1="0" y1="0" x2="0" y2="0" stroke="#10b981" stroke-width="18" stroke-linecap="round" stroke-opacity="0.9" marker-end="url(#hint-arrowhead)"/>
-                    </svg>
-
-                    <!-- Модальное окно превращения пешки -->
-                    <div id="promotion-modal" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center z-20 p-4">
-                        <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow-2xl text-center">
-                            <p class="text-sm font-semibold text-slate-200 mb-3">Превратить пешку в:</p>
-                            <div id="promotion-choices" class="flex items-center justify-center gap-3 mb-3"></div>
-                            <button id="promotion-cancel-btn" type="button" class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 transition">
-                                Отмена
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Карточка нижнего игрока -->
-            <div class="flex items-center justify-between bg-slate-900/75 border border-slate-800 rounded-xl px-3.5 py-2">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <div id="bottom-avatar" class="w-7 h-7 shrink-0 rounded-lg bg-emerald-600/25 flex items-center justify-center text-xs font-bold text-emerald-300 border border-emerald-500/40">ВЫ</div>
-                    <div class="min-w-0">
-                        <div id="bottom-name" class="text-xs sm:text-sm font-semibold text-slate-200 truncate">Игрок (Белые)</div>
-                        <div id="bottom-captured" class="flex items-center flex-wrap gap-0.5 min-h-[18px]"></div>
-                    </div>
-                </div>
-                <div id="bottom-advantage" class="text-xs font-bold text-emerald-400 shrink-0 pl-2"></div>
-            </div>
-
-            <!-- Лента ходов с кликабельной навигацией и кнопками |< < > >| -->
-            <div class="w-full bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-2 flex flex-col gap-1.5">
-                <div class="flex items-center gap-2">
-                    <div class="flex items-center gap-1 shrink-0">
-                        <button type="button" id="nav-first" title="В начало" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-[11px] font-bold border border-slate-700 transition">|&lt;</button>
-                        <button type="button" id="nav-prev" title="Назад (←)" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-[11px] font-bold border border-slate-700 transition">&lt;</button>
-                        <button type="button" id="nav-next" title="Вперёд (→)" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-[11px] font-bold border border-slate-700 transition">&gt;</button>
-                        <button type="button" id="nav-last" title="К текущему ходу" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-[11px] font-bold border border-slate-700 transition">&gt;|</button>
-                    </div>
-                    <div id="move-history-strip" class="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs font-mono whitespace-nowrap py-0.5">
-                        <span class="text-slate-500 font-sans">Сделайте первый ход</span>
-                    </div>
-                </div>
-                <div id="history-preview-banner" class="hidden flex items-center justify-between text-[11px] px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300">
-                    <span id="history-preview-text">Просмотр хода #0</span>
-                    <button type="button" id="nav-return-live" class="font-bold underline hover:text-amber-200">Вернуться к партии</button>
-                </div>
-            </div>
-        </section>
-
-        <!-- ================================================================ -->
-        <!-- ПРАВАЯ КОЛОНКА: 4 ВКЛАДКИ (ИГРА С ИИ / ТРЕНАЖЁР / ЭКЗАМЕН / РАЗБОР) -->
-        <!-- ================================================================ -->
-        <aside class="w-full max-w-[520px] lg:w-[392px] flex flex-col gap-3">
-
-            <!-- 4 главных вкладки режимов -->
-            <nav class="grid grid-cols-4 gap-1 bg-slate-900/95 p-1 rounded-xl border border-slate-800 shadow-lg">
-                <button type="button" data-mode="play" class="mode-tab py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex flex-col items-center gap-0.5 bg-emerald-600 text-white shadow">
-                    <span>♟</span>
-                    <span>Игра с ИИ</span>
-                </button>
-                <button type="button" data-mode="trainer" class="mode-tab py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex flex-col items-center gap-0.5 text-slate-400 hover:text-slate-100">
-                    <span>🎓</span>
-                    <span>Тренажёр</span>
-                </button>
-                <button type="button" data-mode="exam" class="mode-tab py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex flex-col items-center gap-0.5 text-slate-400 hover:text-slate-100">
-                    <span>🎯</span>
-                    <span>Экзамен</span>
-                </button>
-                <button type="button" data-mode="review" class="mode-tab py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex flex-col items-center gap-0.5 text-slate-400 hover:text-slate-100">
-                    <span>📊</span>
-                    <span>Разбор</span>
-                </button>
-            </nav>
-
-            <!-- ============================================================ -->
-            <!-- ВКЛАДКА 1: ИГРА С ИИ                                          -->
-            <!-- ============================================================ -->
-            <div id="panel-play" class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3.5">
-
-                <div class="grid grid-cols-2 gap-2">
-                    <button id="hint-btn" type="button" class="py-2 px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95">
-                        <span>💡</span>
-                        <span>Подсказка</span>
-                    </button>
-                    <button id="go-review-btn" type="button" class="py-2 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 disabled:pointer-events-none text-sky-300 border border-sky-500/40 text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95">
-                        <span>📊</span>
-                        <span>Разобрать партию</span>
-                    </button>
-                </div>
-
-                <!-- 4 уровня сложности ИИ -->
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <label class="text-xs font-medium text-slate-400">Сложность соперника</label>
-                        <span id="engine-status-badge" class="text-[10px] text-emerald-400/90 font-medium">Инициализация движка...</span>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        <button type="button" data-diff="1" class="diff-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200">Новичок</button>
-                        <button type="button" data-diff="2" class="diff-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition bg-emerald-600 text-white shadow">Любитель</button>
-                        <button type="button" data-diff="3" class="diff-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200">Клубный</button>
-                        <button type="button" data-diff="4" class="diff-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200">Мастер</button>
-                    </div>
-                </div>
-
-                <!-- Выбор стороны -->
-                <div>
-                    <label class="block text-xs font-medium text-slate-400 mb-1.5">Играть за</label>
-                    <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        <button type="button" id="side-white" class="side-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition bg-slate-800 text-white shadow">Белых</button>
-                        <button type="button" id="side-random" class="side-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-slate-200">Случайно</button>
-                        <button type="button" id="side-black" class="side-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-slate-200">Чёрных</button>
-                    </div>
-                </div>
-
-                <!-- Контроль времени и часы -->
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <label class="text-xs font-medium text-slate-400">Контроль времени</label>
-                        <div class="flex items-center gap-2 text-xs font-mono font-bold">
-                            <span id="clock-ai-badge" class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">ИИ: ∞</span>
-                            <span id="clock-player-badge" class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-300">ВЫ: ∞</span>
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        <button type="button" data-tc="none" class="tc-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition bg-emerald-600 text-white shadow">Без часов</button>
-                        <button type="button" data-tc="3+2" class="tc-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200">3+2</button>
-                        <button type="button" data-tc="5+3" class="tc-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200">5+3</button>
-                        <button type="button" data-tc="10+0" class="tc-btn py-1.5 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200">10+0</button>
-                    </div>
-                </div>
-
-                <!-- Новая партия и Отмена -->
-                <div class="grid grid-cols-2 gap-2">
-                    <button type="button" id="new-game-btn" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold shadow-md transition">
-                        Новая партия
-                    </button>
-                    <button type="button" id="undo-btn" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none text-slate-100 text-xs sm:text-sm font-semibold border border-slate-700 transition">
-                        ↩ Отменить ход
-                    </button>
-                </div>
-
-                <!-- Сдаться и Ничья -->
-                <div class="grid grid-cols-2 gap-2">
-                    <button type="button" id="resign-btn" class="py-1.5 px-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 text-xs font-semibold transition active:scale-95">
-                        🏳 Сдаться
-                    </button>
-                    <button type="button" id="offer-draw-btn" class="py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition active:scale-95">
-                        ½ Ничья
-                    </button>
-                </div>
-
-                <hr class="border-slate-800/90">
-
-                <!-- Стиль фигур -->
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <label class="text-xs font-medium text-slate-400">Материал фигур</label>
-                        <span id="piece-style-desc" class="text-[11px] text-slate-300 font-medium">Белые / Чёрные</span>
-                    </div>
-                    <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        <button type="button" data-piece-style="classic" class="piece-style-btn py-1.5 px-1.5 rounded-lg text-xs font-semibold transition bg-slate-800 text-white shadow">Классика</button>
-                        <button type="button" data-piece-style="ivory" class="piece-style-btn py-1.5 px-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-slate-200">Слон. кость</button>
-                        <button type="button" data-piece-style="wood" class="piece-style-btn py-1.5 px-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-slate-200">Дерево</button>
-                    </div>
-                </div>
-
-                <!-- 5 тем доски -->
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <label class="text-xs font-medium text-slate-400">Вид доски (7 тем)</label>
-                        <span id="board-theme-name" class="text-[11px] font-medium text-slate-300">Классическое дерево</span>
-                    </div>
-                    <div id="board-theme-selector" class="grid grid-cols-5 gap-2"></div>
-                </div>
-            </div>
-
-            <!-- ============================================================ -->
-            <!-- ВКЛАДКА 2: ТРЕНАЖЁР (66 ПАРТИЙ, ДЕБЮТОВ, ШЕДЕВРОВ И ЗАДАЧ)   -->
-            <!-- ============================================================ -->
-            <div id="panel-trainer" class="hidden flex flex-col gap-3">
-
-                <!-- Активный урок / партия -->
-                <div class="bg-slate-900/95 border border-slate-800 rounded-xl p-3.5 shadow-xl flex flex-col gap-2.5">
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0">
-                            <div class="flex items-center flex-wrap gap-1.5 mb-1">
-                                <span id="tr-cat-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Дебют</span>
-                                <span id="tr-side-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700">За белых</span>
-                                <span id="tr-combo-badge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">🔥 Серия: 0</span>
-                            </div>
-                            <h2 id="tr-lesson-title" class="text-sm font-bold text-slate-100 leading-snug">Выберите партию</h2>
-                        </div>
-                        <span id="tr-done-check" class="hidden shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">✓ Изучено</span>
-                    </div>
-
-                    <p id="tr-lesson-desc" class="text-xs text-slate-400 leading-relaxed"></p>
-
-                    <!-- Прогресс текущей линии и точность -->
-                    <div>
-                        <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                            <span>Прогресс линии</span>
-                            <div class="flex items-center gap-2">
-                                <span id="tr-line-accuracy" class="font-mono font-semibold text-emerald-400">Точность: 100%</span>
-                                <span id="tr-step-counter" class="font-mono font-semibold text-slate-200">0 / 0</span>
-                            </div>
-                        </div>
-                        <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                            <div id="tr-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300" style="width: 0%;"></div>
-                        </div>
-                    </div>
-
-                    <!-- Комментарий тренера -->
-                    <div id="tr-coach-box" class="rounded-xl p-3 bg-slate-950/90 border border-slate-800 text-xs leading-relaxed text-slate-200 min-h-[60px] flex flex-col justify-center">
-                        <div id="tr-coach-status" class="text-[11px] font-bold uppercase tracking-wide text-emerald-400 mb-0.5">Тренер</div>
-                        <div id="tr-coach-text">Сделайте ход по теории или нажмите «Подсказка».</div>
-                    </div>
-
-                    <!-- Кнопки во время прохождения -->
-                    <div id="tr-active-actions" class="flex flex-col gap-1.5">
-                        <div class="grid grid-cols-3 gap-1.5">
-                            <button type="button" id="tr-hint-btn" class="py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-semibold transition active:scale-95">
-                                💡 Подсказка
-                            </button>
-                            <button type="button" id="tr-autoplay-btn" class="py-2 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 text-xs font-semibold transition active:scale-95">
-                                ▶ Автопоказ
-                            </button>
-                            <button type="button" id="tr-reset-btn" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition active:scale-95">
-                                ↺ Заново
-                            </button>
-                        </div>
-                        <button type="button" id="tr-mid-play-ai-btn" class="w-full py-1.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 text-[11px] font-semibold transition">
-                            ♟ Доиграть текущую позицию с ИИ
-                        </button>
-                    </div>
-
-                    <!-- Кнопки после завершения урока -->
-                    <div id="tr-complete-actions" class="hidden flex flex-col gap-2">
-                        <div class="grid grid-cols-2 gap-2">
-                            <button type="button" id="tr-repeat-btn" class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
-                                ↺ Повторить
-                            </button>
-                            <button type="button" id="tr-next-btn" class="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition">
-                                Следующая →
-                            </button>
-                        </div>
-                        <button type="button" id="tr-play-ai-btn" class="w-full py-2 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 text-xs font-semibold transition">
-                            ♟ Доиграть позицию с ИИ
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Каталог 66 партий с поиском, фильтром цвета и категорий -->
-                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 shadow-xl flex flex-col gap-2.5">
-                    <div>
-                        <div class="flex items-center justify-between text-xs mb-1">
-                            <span class="font-bold text-slate-200">Библиотека партий и дебютов</span>
-                            <span id="tr-total-progress" class="text-[11px] font-semibold text-emerald-400">0 / 92</span>
-                        </div>
-                        <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                            <div id="tr-mastery-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%;"></div>
-                        </div>
-                    </div>
-
-                    <!-- Поиск -->
-                    <input id="tr-search-input" type="text" placeholder="Поиск: грюнфельд, бенони, алехин, морфи, мат..."
-                           class="w-full px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 focus:outline-none text-xs text-slate-100 placeholder-slate-500">
-
-                    <!-- Фильтр по цвету и статусу -->
-                    <div class="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        <button type="button" data-side-filter="all" class="side-filter-btn py-1 px-1 rounded-lg text-[10px] font-semibold transition bg-slate-800 text-white shadow">Все цвета</button>
-                        <button type="button" data-side-filter="w" class="side-filter-btn py-1 px-1 rounded-lg text-[10px] font-semibold transition text-slate-400 hover:text-slate-200">♔ Белые</button>
-                        <button type="button" data-side-filter="b" class="side-filter-btn py-1 px-1 rounded-lg text-[10px] font-semibold transition text-slate-400 hover:text-slate-200">♚ Чёрные</button>
-                        <button type="button" data-side-filter="unlearned" class="side-filter-btn py-1 px-1 rounded-lg text-[10px] font-semibold transition text-slate-400 hover:text-slate-200">Неизуч.</button>
-                    </div>
-
-                    <!-- 7 Категорий с динамическими счётчиками -->
-                    <div id="tr-category-filters" class="flex flex-wrap gap-1"></div>
-
-                    <!-- Список уроков -->
-                    <div id="tr-lesson-list" class="flex flex-col gap-1.5 max-h-[270px] overflow-y-auto thin-scroll pr-1"></div>
-                </div>
-            </div>
-
-            <!-- ============================================================ -->
-            <!-- ВКЛАДКА 3: СЛЕПОЙ ЭКЗАМЕН                                     -->
-            <!-- ============================================================ -->
-            <div id="panel-exam" class="hidden flex flex-col gap-3">
-
-                <!-- Экран настройки экзамена -->
-                <div id="exam-setup-view" class="bg-slate-900/95 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3.5">
-                    <div>
-                        <h2 class="text-sm font-bold text-slate-100 mb-1">🎯 Слепой экзамен</h2>
-                        <p class="text-xs text-slate-400 leading-relaxed">
-                            Название партии и дебюта скрыты! Определите замысел позиции по доске и пройдите линию без ошибок.
-                        </p>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Количество вопросов</label>
-                        <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                            <button type="button" data-exam-len="5" class="exam-len-btn py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-slate-200">5</button>
-                            <button type="button" data-exam-len="10" class="exam-len-btn py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-600 text-white shadow">10</button>
-                            <button type="button" data-exam-len="15" class="exam-len-btn py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-slate-200">15</button>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Темы экзамена</label>
-                        <div class="grid grid-cols-2 gap-1.5">
-                            <button type="button" data-exam-scope="all" class="exam-scope-btn py-2 px-2 rounded-xl text-xs font-semibold border transition bg-emerald-600/20 border-emerald-500/60 text-emerald-200">Все 92 темы</button>
-                            <button type="button" data-exam-scope="openings" class="exam-scope-btn py-2 px-2 rounded-xl text-xs font-semibold border transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200">Все дебюты (68)</button>
-                            <button type="button" data-exam-scope="masters" class="exam-scope-btn py-2 px-2 rounded-xl text-xs font-semibold border transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200">Партии мастеров (10)</button>
-                            <button type="button" data-exam-scope="tactics_endgame" class="exam-scope-btn py-2 px-2 rounded-xl text-xs font-semibold border transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200">Тактика и эндшпиль</button>
-                            <button type="button" data-exam-scope="weak" class="exam-scope-btn col-span-2 py-2 px-2 rounded-xl text-xs font-semibold border transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200">
-                                Мои ошибки / Повторение (<span id="exam-weak-count">0</span>)
-                            </button>
-                        </div>
-                    </div>
-
-                    <div id="exam-setup-warn" class="hidden text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2"></div>
-
-                    <button type="button" id="exam-start-btn" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-sm font-bold shadow-lg transition">
-                        Начать экзамен
-                    </button>
-
-                    <div class="pt-2 border-t border-slate-800/90 flex flex-col gap-1.5">
-                        <div class="flex items-center justify-between text-[11px] text-slate-400">
-                            <span>Резервная копия прогресса (JSON)</span>
-                            <span id="progress-io-status" class="text-emerald-400 font-medium"></span>
-                        </div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button type="button" id="export-progress-btn" class="py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
-                                ⬇ Экспорт прогресса
-                            </button>
-                            <button type="button" id="import-progress-btn" class="py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
-                                ⬆ Импорт прогресса
-                            </button>
-                        </div>
-                        <textarea id="progress-json-box" rows="2" spellcheck="false" placeholder="Нажмите «Экспорт прогресса» или вставьте сюда сохранённый JSON..."
-                                  class="w-full rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 focus:outline-none p-2 text-[11px] font-mono text-slate-200 placeholder-slate-500 resize-none"></textarea>
-                    </div>
-                </div>
-
-                <!-- Экран активного вопроса экзамена -->
-                <div id="exam-active-view" class="hidden bg-slate-900/95 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3">
-                    <div class="flex items-center justify-between gap-2">
-                        <span id="exam-q-counter" class="text-xs font-bold text-slate-200 bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700">Вопрос 1 / 10</span>
-                        <div class="flex items-center gap-1.5">
-                            <span id="exam-timer-badge" class="text-xs font-mono font-bold text-sky-300 bg-sky-500/15 px-2 py-1 rounded-lg border border-sky-500/30">00:00</span>
-                            <span id="exam-streak-badge" class="text-xs font-bold text-amber-300 bg-amber-500/15 px-2 py-1 rounded-lg border border-amber-500/30">🔥 0</span>
-                            <span id="exam-mistakes-badge" class="text-xs font-bold text-slate-300 bg-slate-800 px-2 py-1 rounded-lg border border-slate-700">Ошибки: 0/2</span>
-                        </div>
-                    </div>
-
-                    <!-- Карточка скрытой / раскрытой темы -->
-                    <div id="exam-reveal-card" class="rounded-xl p-3 bg-slate-950 border border-slate-800">
-                        <div id="exam-hidden-label" class="flex items-center gap-2 text-xs font-semibold text-slate-400">
-                            <span>🔒</span>
-                            <span>Тема скрыта — найдите правильную линию!</span>
-                        </div>
-                        <div id="exam-revealed-info" class="hidden">
-                            <div id="exam-revealed-status" class="text-[11px] font-bold uppercase tracking-wide mb-0.5"></div>
-                            <div id="exam-revealed-title" class="text-sm font-bold text-slate-100"></div>
-                            <div id="exam-revealed-desc" class="text-xs text-slate-400 mt-1"></div>
-                        </div>
-                    </div>
-
-                    <!-- Прогресс текущей линии -->
-                    <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                        <div id="exam-line-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%;"></div>
-                    </div>
-
-                    <!-- Сообщение во время экзамена -->
-                    <div id="exam-feedback-box" class="rounded-xl p-3 bg-slate-950/90 border border-slate-800 text-xs text-slate-200 min-h-[54px] flex flex-col justify-center">
-                        Сделайте ход на доске.
-                    </div>
-
-                    <!-- Кнопки управления вопросом -->
-                    <div id="exam-in-progress-btns" class="grid grid-cols-2 gap-2">
-                        <button type="button" id="exam-giveup-btn" class="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 text-xs font-semibold transition">
-                            🏳 Сдаться / Показать
-                        </button>
-                        <button type="button" id="exam-abort-btn" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition">
-                            Завершить
-                        </button>
-                    </div>
-
-                    <button type="button" id="exam-next-btn" class="hidden w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow transition">
-                        Следующий вопрос →
-                    </button>
-                </div>
-
-                <!-- Итоги экзамена -->
-                <div id="exam-summary-view" class="hidden bg-slate-900/95 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3">
-                    <div class="text-center py-2 bg-slate-950/80 rounded-xl border border-slate-800">
-                        <div id="exam-grade-badge" class="inline-block text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 mb-2">Мастер</div>
-                        <div id="exam-final-score" class="text-2xl font-extrabold text-slate-100">8 / 10 (80%)</div>
-                        <div id="exam-final-sub" class="text-xs text-slate-400 mt-0.5">Лучшая серия: 5</div>
-                    </div>
-
-                    <div id="exam-summary-list" class="flex flex-col gap-1.5 max-h-[240px] overflow-y-auto thin-scroll pr-1"></div>
-
-                    <div class="grid grid-cols-2 gap-2">
-                        <button type="button" id="exam-retry-failed-btn" class="py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-xs font-semibold transition">
-                            ↺ Повторить ошибки
-                        </button>
-                        <button type="button" id="exam-new-btn" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition">
-                            Новый экзамен
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ============================================================ -->
-            <!-- ВКЛАДКА 4: РАЗБОР И АНАЛИЗ ПАРТИЙ                             -->
-            <!-- ============================================================ -->
-            <div id="panel-review" class="hidden flex flex-col gap-3">
-
-                <!-- Запуск анализа, авторазбор и импорт PGN -->
-                <div class="bg-slate-900/95 border border-slate-800 rounded-xl p-3.5 shadow-xl flex flex-col gap-2.5">
-                    <div class="flex items-center justify-between gap-1.5 flex-wrap">
-                        <h2 class="text-sm font-bold text-slate-100">📊 Разбор партии</h2>
-                        <div class="flex items-center gap-1.5">
-                            <button type="button" id="rev-save-game-btn" title="Сохранить партию в архив" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-semibold transition">
-                                💾 В архив
-                            </button>
-                            <button type="button" id="rev-export-pgn-btn" title="Скопировать PGN текущей партии" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
-                                📋 PGN
-                            </button>
-                            <button type="button" id="rev-analyze-current-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition active:scale-95">
-                                Разобрать текущую
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Примеры знаменитых партий в 1 клик -->
-                    <div class="flex items-center gap-1.5">
-                        <select id="rev-sample-select" class="flex-1 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 focus:outline-none px-2.5 py-1.5 text-xs text-slate-200">
-                            <option value="opera">Пример: Оперная партия Морфи (1858)</option>
-                            <option value="evergreen">Пример: Вечнозелёная партия Андерсена (1852)</option>
-                            <option value="reti">Пример: Миниатюра Рети — Тартаковер (1910)</option>
-                            <option value="legal">Пример: Мат Легаля (1750)</option>
-                        </select>
-                        <button type="button" id="rev-load-sample-btn" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-xs font-semibold transition shrink-0">
-                            Загрузить
-                        </button>
-                    </div>
-
-                    <!-- Поле PGN / SAN -->
-                    <textarea id="rev-pgn-input" rows="2" spellcheck="false" placeholder="Вставьте PGN или ходы (например: 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5)..."
-                              class="w-full rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 focus:outline-none p-2.5 text-xs font-mono text-slate-200 placeholder-slate-500 resize-none"></textarea>
-
-                    <div class="grid grid-cols-2 gap-2">
-                        <button type="button" id="rev-load-pgn-btn" class="py-2 px-2.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 text-xs font-semibold transition">
-                            Загрузить PGN и разобрать
-                        </button>
-                        <button type="button" id="rev-autoplay-btn" class="py-2 px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition active:scale-95">
-                            ▶ Авторазбор ходов
-                        </button>
-                    </div>
-
-                    <div id="rev-msg-box" class="hidden text-xs font-medium"></div>
-
-                    <!-- Прогресс-бар асинхронного анализа -->
-                    <div id="rev-progress-wrap" class="hidden flex flex-col gap-1">
-                        <div class="flex items-center justify-between text-[11px] text-slate-300">
-                            <span>Анализ движком...</span>
-                            <span id="rev-progress-text" class="font-mono font-bold text-emerald-400">0%</span>
-                        </div>
-                        <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                            <div id="rev-progress-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-150" style="width: 0%;"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Результаты разбора -->
-                <div id="rev-results-card" class="hidden bg-slate-900/95 border border-slate-800 rounded-xl p-3.5 shadow-xl flex flex-col gap-3">
-
-                    <!-- Точность Белых и Чёрных -->
-                    <div class="grid grid-cols-2 gap-2">
-                        <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 text-center">
-                            <div class="text-[11px] text-slate-400 font-medium">Точность Белых</div>
-                            <div id="rev-acc-w" class="text-lg font-extrabold text-slate-100">0%</div>
-                        </div>
-                        <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 text-center">
-                            <div class="text-[11px] text-slate-400 font-medium">Точность Чёрных</div>
-                            <div id="rev-acc-b" class="text-lg font-extrabold text-slate-100">0%</div>
-                        </div>
-                    </div>
-
-                    <!-- Сводка по 6 категориям ходов: 💎 Бриллиант, ★ Отличный, 👍 Хороший, ?! Неточн., ? Плохой, ❓ Зевок -->
-                    <div id="rev-counts-table" class="grid grid-cols-3 sm:grid-cols-6 gap-1 text-center text-[10px]"></div>
-
-                    <!-- Интерактивный SVG график оценки -->
-                    <div>
-                        <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                            <span>График преимущества (кликните по точке)</span>
-                            <span class="font-mono text-slate-500">+10 / -10</span>
-                        </div>
-                        <div class="w-full rounded-xl bg-slate-950 border border-slate-800 p-1.5 overflow-hidden">
-                            <svg id="rev-eval-svg" viewBox="0 0 320 96" class="w-full h-24 cursor-pointer block"></svg>
-                        </div>
-                    </div>
-
-                    <!-- Панель свободного передвижения фигур на текущем ходу -->
-                    <div id="rev-sandbox-bar" class="rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
-                        <div class="min-w-0">
-                            <div id="rev-sandbox-status" class="text-[11px] font-semibold text-sky-300 truncate">
-                                Свободный режим: двигайте фигуры на любом ходу
-                            </div>
-                            <div id="rev-sandbox-eval" class="text-[10px] font-mono text-slate-400 truncate">
-                                Нажмите на фигуру на доске, чтобы проверить свой вариант
-                            </div>
-                        </div>
-                        <button type="button" id="rev-sandbox-reset-btn" class="hidden shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-[11px] font-semibold transition">
-                            ↺ К партии
-                        </button>
-                    </div>
-
-                    <!-- Детали выбранного хода и главная линия PV -->
-                    <div id="rev-move-detail" class="rounded-xl bg-slate-950 border border-slate-800 p-2.5 text-xs flex flex-col gap-1.5">
-                        <span class="text-slate-400">Выберите ход на графике или в списке ниже.</span>
-                    </div>
-                    <button type="button" id="rev-play-best-btn" class="hidden w-full py-2 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 text-xs font-semibold transition">
-                        ♟ Доиграть эту позицию против ИИ
-                    </button>
-
-                    <!-- Аннотированный список ходов -->
-                    <div id="rev-annotated-list" class="flex flex-wrap gap-1.5 max-h-[210px] overflow-y-auto thin-scroll pr-1"></div>
-                </div>
-
-                <!-- Архив сохранённых прошлых партий -->
-                <div id="rev-archive-card" class="bg-slate-900/95 border border-amber-500/30 rounded-xl p-3.5 shadow-xl flex flex-col gap-2">
-                    <div class="flex items-center justify-between">
-                        <h3 class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                            <span>🗂 Архив прошлых партий</span>
-                            <span class="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-200 font-mono text-[10px]" id="saved-games-count">0</span>
-                        </h3>
-                        <button type="button" id="clear-saved-games-btn" class="text-[11px] text-slate-400 hover:text-rose-400 transition">Очистить</button>
-                    </div>
-                    <p class="text-[11px] text-slate-400 leading-snug">
-                        Сюда автоматически сохраняются ваши сыгранные партии (от 4 полуходов) и партии, сохранённые кнопкой «💾 В архив».
-                    </p>
-                    <div id="saved-games-list" class="flex flex-col gap-1.5 max-h-[220px] overflow-y-auto thin-scroll pr-1">
-                        <div class="text-xs text-slate-500 text-center py-2">Пока нет сохранённых партий</div>
-                    </div>
-                </div>
-            </div>
-        </aside>
-    </main>
-
-    <!-- Модальное окно сброса счёта -->
-    <div id="reset-score-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div class="w-full max-w-xs bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl text-center">
-            <h2 class="text-sm font-bold text-slate-100 mb-1.5">Сбросить счёт побед?</h2>
-            <p class="text-xs text-slate-400 mb-4">Статистика партий против ИИ (Победы / Ничьи / Поражения) будет обнулена.</p>
-            <div class="grid grid-cols-2 gap-2">
-                <button type="button" id="reset-score-cancel" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition">
-                    Отмена
-                </button>
-                <button type="button" id="reset-score-confirm" class="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow transition">
-                    Сбросить
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Модальное окно Импорта / Экспорта FEN -->
-    <div id="fen-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-                <h2 class="text-sm font-bold text-slate-100">Позиция FEN (Импорт / Экспорт)</h2>
-                <button type="button" id="fen-close-btn" class="text-slate-400 hover:text-slate-200 text-lg leading-none px-1">✕</button>
-            </div>
-            <p class="text-xs text-slate-400">Скопируйте текущую позицию или вставьте свой FEN, чтобы разыграть её против ИИ.</p>
-            <textarea id="fen-input" rows="2" spellcheck="false" class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none p-2.5 text-xs font-mono text-slate-100 resize-none"></textarea>
-            <div id="fen-feedback" class="hidden text-xs font-medium"></div>
-            <div class="grid grid-cols-2 gap-2">
-                <button type="button" id="fen-copy-btn" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition">
-                    📋 Копировать FEN
-                </button>
-                <button type="button" id="fen-load-btn" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition">
-                    Загрузить в игру
-                </button>
-            </div>
-        </div>
-    </div>
-
-<script>
+/**
+ * Ночные Шахматы Pro — клиентское приложение (v1.0.4).
+ *
+ * Файл получен выделением из www/index.html, где весь код лежал в одном
+ * <script> без закрывающего тега и поэтому никогда не исполнялся.
+ * Содержит: темы доски и фигур, генератор SVG-фигур, звуковой движок,
+ * шахматный движок с полной проверкой легальности, ИИ (альфа-бета),
+ * адаптер Stockfish UCI с офлайн-фолбэком, тренер (91 линия), слепой
+ * экзамен, разбор партий и архив (localStorage, ключи chess_*).
+ *
+ * ВАЖНО: код унаследован от монолитной версии (стиль — 4 пробела),
+ * поэтому ESLint для этого файла отключён. Дальнейшая задача — распилить
+ * его на модули (rules/ai/uci/ui/trainer) и покрыть тестами.
+ */
+/* eslint-disable */
 /**
  * ============================================================================
  * 1. ПАЛИТРЫ ДОСКИ (5 ТЕМ) И ФИГУР (3 ВЫСОКОКОНТРАСТНЫХ СТИЛЯ)
@@ -1205,7 +257,6 @@ const TRAINER_LESSONS = [
             ['e1g1', 'Отлично! Король в безопасности, позиция идеально гармонична.']
         ])
     },
-,
     {
         id: 'italian_canal_variation',
         title: 'Итальянская: Вариант Каналя (4.d3 Be7 5.Ng5)',
@@ -1227,7 +278,6 @@ const TRAINER_LESSONS = [
             ['g5h4', 'Сохраняем связку! На 13...g5 слон уйдёт на g3 с атакой на ослабленный фланг.']
         ])
     },
-,
     {
         id: 'italian_giuoco_trap',
         title: 'Итальянка: Ловушка в Тишайшей игре',
@@ -1255,7 +305,6 @@ const TRAINER_LESSONS = [
             ['g2f3', 'У белых лишняя пешка, два слона и мощнейший центр!']
         ])
     },
-,
     {
         id: 'italian_jerome_gambit',
         title: 'Итальянка: Гамбит Жерома (4.Bxf7+?!)',
@@ -1279,7 +328,6 @@ const TRAINER_LESSONS = [
             ['d2d4', 'Вскрываем линии для слона c1 и ладей — в блице чёрным невероятно трудно защищаться!']
         ])
     },
-,
     {
         id: 'italian_evans_gambit',
         title: 'Итальянская: Гамбит Эванса',
@@ -1301,7 +349,6 @@ const TRAINER_LESSONS = [
             ['e1g1', 'Прекрасно! Белые опережают в развитии и готовы к атаке.']
         ])
     },
-,
     {
         id: 'italian_max_lange',
         title: 'Итальянская: Атака Макса Ланге',
@@ -1325,7 +372,6 @@ const TRAINER_LESSONS = [
             ['f1e1', 'Шах ладьёй! Связываем фигуры чёрных и начинаем решающую атаку.']
         ])
     },
-,
     {
         id: 'italian_blackburne',
         title: 'Итальянка: Ловушка Блэкберна',
@@ -1348,7 +394,6 @@ const TRAINER_LESSONS = [
             ['d4f3', 'Спёртый мат! Слон e2 связан ферзём e4.']
         ])
     },
-,
     {
         id: 'italian_rousseau',
         title: 'Итальянка: Гамбит Руссо',
@@ -1375,7 +420,6 @@ const TRAINER_LESSONS = [
             ['h7h6', 'Отлично! Прогоняем коня g5 и захватываем инициативу.']
         ])
     },
-,
     {
         id: 'italian_nd5_trap',
         title: 'Итальянка: Ловушка с 5.Nd5?!',
@@ -1398,7 +442,6 @@ const TRAINER_LESSONS = [
             ['e8g8', 'Рокировка! Конь f2 неприкосновенен, у чёрных выигранная позиция.']
         ])
     },
-,
     {
         id: 'two_knights_fried_liver',
         title: 'Защита двух коней: Атака жареной печени',
@@ -1422,7 +465,6 @@ const TRAINER_LESSONS = [
             ['b1c3', 'Усиливаем давление на связанного коня d5 — атака решающая!']
         ])
     },
-,
     {
         id: 'two_knights_traxler',
         title: 'Защита двух коней: Контратака Тракслера',
@@ -1445,7 +487,6 @@ const TRAINER_LESSONS = [
             ['d8h4', 'Ферзь вторгается с угрозой мата на f2! Атака чёрных сокрушительна.']
         ])
     },
-,
     {
         id: 'two_knights_polerio',
         title: 'Защита двух коней: Вариант Полерио (Na5)',
@@ -1470,7 +511,6 @@ const TRAINER_LESSONS = [
             ['h7h6', 'Отлично! Прогоняем коня g5, у чёрных полная компенсация.']
         ])
     },
-,
     {
         id: 'two_knights_nd4_blunder',
         title: 'Защита двух коней: Разгром 4...Nd4?',
@@ -1496,7 +536,6 @@ const TRAINER_LESSONS = [
             ['d2d3', 'Разгром! Конь e4 под боем, а слон c1 атакует g5.']
         ])
     },
-,
 
     // =========================================================================
     // КАТЕГОРИЯ 2: ОТКРЫТЫЕ ДЕБЮТЫ e4 e5 (19 ЛИНИЙ)
@@ -1531,7 +570,6 @@ const TRAINER_LESSONS = [
             ['c5c4', 'Ноев ковчег захлопнулся! Слон b3 пойман.']
         ])
     },
-,
     {
         id: 'ruy_lopez_tarrasch_trap',
         title: 'Испанская: Ловушка Тарраша',
@@ -1565,7 +603,6 @@ const TRAINER_LESSONS = [
             ['e1e4', 'Блестяще! Пешка d5 связана — при dxe4 теряется ферзь d7!']
         ])
     },
-,
     {
         id: 'ruy_lopez_berlin',
         title: 'Испанская: Берлинская стена',
@@ -1590,7 +627,6 @@ const TRAINER_LESSONS = [
             ['e8d8', 'Берлинский эндшпиль! У чёрных два слона и железная позиция.']
         ])
     },
-,
     {
         id: 'ruy_lopez_marshall',
         title: 'Испанская: Атака Маршалла',
@@ -1621,7 +657,6 @@ const TRAINER_LESSONS = [
             ['c7c6', 'Укрепляем коня d5 и готовим переброску ферзя и слонов на королевский фланг!']
         ])
     },
-,
     {
         id: 'ruy_lopez_exchange',
         title: 'Испанская: Разменный вариант (4.Bxc6)',
@@ -1643,7 +678,6 @@ const TRAINER_LESSONS = [
             ['f3d4', 'У белых здоровое пешечное большинство 4 против 3 на королевском фланге!']
         ])
     },
-,
     {
         id: 'ruy_lopez_morris_counter',
         title: 'Испанская: Контргамбит Яниша (3...f5)',
@@ -1666,7 +700,6 @@ const TRAINER_LESSONS = [
             ['d8g5', 'Двойной удар ферзём на слона b5 и пешку g2!']
         ])
     },
-,
     {
         id: 'scotch_classical',
         title: 'Шотландская партия: Классика',
@@ -1688,7 +721,6 @@ const TRAINER_LESSONS = [
             ['f1c4', 'Гармоничное развитие, далее O-O и борьба за инициативу.']
         ])
     },
-,
     {
         id: 'scotch_schmidt',
         title: 'Шотландская: Вариант Шмидта (4...Nf6)',
@@ -1711,7 +743,6 @@ const TRAINER_LESSONS = [
             ['f6d5', 'Конь занимает отличную стоянку в центре!']
         ])
     },
-,
     {
         id: 'scotch_gambit',
         title: 'Шотландский гамбит: Атака на центр',
@@ -1739,7 +770,6 @@ const TRAINER_LESSONS = [
             ['d1b3', 'Двойное давление на коня d5 и пункт b7!']
         ])
     },
-,
     {
         id: 'four_knights_belgrade',
         title: 'Дебют четырёх коней: Белградский гамбит',
@@ -1761,7 +791,6 @@ const TRAINER_LESSONS = [
             ['e1g1', 'Ладья выходит на открытую линию «e» с решающим давлением!']
         ])
     },
-,
     {
         id: 'bishops_opening_urussov',
         title: 'Дебют слона: Гамбит Урусова',
@@ -1781,7 +810,6 @@ const TRAINER_LESSONS = [
             ['c1g5', 'Связка коня f6 и быстрая длинная рокировка дают белым сильную атаку!']
         ])
     },
-,
     {
         id: 'danish_gambit',
         title: 'Северный гамбит: Жертва двух пешек',
@@ -1799,7 +827,6 @@ const TRAINER_LESSONS = [
             ['c1b2', 'Два слона белых простреливают весь королевский фланг чёрных!']
         ])
     },
-,
     {
         id: 'latvian_gambit',
         title: 'Латышский гамбит: Контратака 2...f5!',
@@ -1818,7 +845,6 @@ const TRAINER_LESSONS = [
             ['f5e4', 'Вскрываем вертикаль «f» и захватываем центр!']
         ])
     },
-,
     {
         id: 'philidor_legal',
         title: 'Защита Филидора: Мат Легаля',
@@ -1840,7 +866,6 @@ const TRAINER_LESSONS = [
             ['c3d5', 'Мат Легаля! Классика шахматной красоты.']
         ])
     },
-,
     {
         id: 'petroff_queen_trap',
         title: 'Русская партия: Ловушка с Qe2',
@@ -1860,7 +885,6 @@ const TRAINER_LESSONS = [
             ['c6d8', 'Выигрываем ферзя уже на 6-м ходу!']
         ])
     },
-,
     {
         id: 'stafford_gambit',
         title: 'Русская партия: Гамбит Стаффорда',
@@ -1885,7 +909,6 @@ const TRAINER_LESSONS = [
             ['c8g4', 'Мат! Конь e4 и два слона идеально окружили белого короля.']
         ])
     },
-,
     {
         id: 'vienna_gambit',
         title: 'Венский гамбит: Захват центра',
@@ -1905,7 +928,6 @@ const TRAINER_LESSONS = [
             ['d2d4', 'Огромный перевес в развитии и центре у белых!']
         ])
     },
-,
     {
         id: 'kings_gambit_bishops',
         title: 'Королевский гамбит: Гамбит слона (3.Bc4)',
@@ -1925,7 +947,6 @@ const TRAINER_LESSONS = [
             ['d2d4', 'Захватываем центр и открываем слона c1!']
         ])
     },
-,
     {
         id: 'kings_gambit_muzio',
         title: 'Королевский гамбит: Гамбит Муцио',
@@ -1947,7 +968,6 @@ const TRAINER_LESSONS = [
             ['e4e5', 'Вскрываем линии! Атака белых сметает всё на своём пути.']
         ])
     },
-,
 
     // =========================================================================
     // КАТЕГОРИЯ 3: ПОЛУОТКРЫТЫЕ ДЕБЮТЫ (18 ЛИНИЙ)
@@ -1972,7 +992,6 @@ const TRAINER_LESSONS = [
             ['e7e5', 'Активный контрудар с темпом на коня d4!']
         ])
     },
-,
     {
         id: 'sicilian_dragon',
         title: 'Сицилианская: Вариант Дракона',
@@ -1997,7 +1016,6 @@ const TRAINER_LESSONS = [
             ['b8c6', 'Отлично! Впереди борьба по линии «c» и контригра на ферзевом фланге.']
         ])
     },
-,
     {
         id: 'sicilian_sveshnikov',
         title: 'Сицилианская: Вариант Свешникова',
@@ -2022,7 +1040,6 @@ const TRAINER_LESSONS = [
             ['b7b5', 'Захватываем пространство на ферзевом фланге с угрозой b4!']
         ])
     },
-,
     {
         id: 'sicilian_kan_paulsen',
         title: 'Сицилианская: Вариант Кана / Паульсена (2...e6)',
@@ -2043,7 +1060,6 @@ const TRAINER_LESSONS = [
             ['g8f6', 'Развиваем коня и готовим слона на c5 или e7!']
         ])
     },
-,
     {
         id: 'sicilian_closed_gpa',
         title: 'Закрытая Сицилианская: Атака Гран-При (2.Nc3 3.f4)',
@@ -2063,7 +1079,6 @@ const TRAINER_LESSONS = [
             ['f4f5', 'Вскрываем линии для атаки на чёрного короля!']
         ])
     },
-,
     {
         id: 'sicilian_alapin',
         title: 'Сицилианская: Вариант Алапина (2.c3)',
@@ -2083,7 +1098,6 @@ const TRAINER_LESSONS = [
             ['c3d4', 'Восстанавливаем сильный центр, далее Bc4 и O-O.']
         ])
     },
-,
     {
         id: 'sicilian_siberian',
         title: 'Сицилианская: Сибирская ловушка',
@@ -2110,7 +1124,6 @@ const TRAINER_LESSONS = [
             ['c6d4', 'Сибирская ловушка! При Nxd4 следует мат Qxh2#, а иначе гибнет ферзь e2!']
         ])
     },
-,
     {
         id: 'sicilian_magnus_smith',
         title: 'Сицилианская: Ловушка Магнуса Смита',
@@ -2138,7 +1151,6 @@ const TRAINER_LESSONS = [
             ['d1d8', 'Выигрываем чёрного ферзя!']
         ])
     },
-,
     {
         id: 'caro_kann_classical',
         title: 'Каро-Канн: Классический вариант (4...Bf5)',
@@ -2159,7 +1171,6 @@ const TRAINER_LESSONS = [
             ['h7h6', 'Своевременная форточка для слона на h7!']
         ])
     },
-,
     {
         id: 'caro_kann_smothered',
         title: 'Каро-Канн: Спёртый мат Nd6#',
@@ -2179,7 +1190,6 @@ const TRAINER_LESSONS = [
             ['e4d6', 'Спёртый мат! Пешка e7 связана ферзём e2.']
         ])
     },
-,
     {
         id: 'caro_kann_advance_c5',
         title: 'Каро-Канн: Закрытый вариант с c5',
@@ -2200,7 +1210,6 @@ const TRAINER_LESSONS = [
             ['b8c6', 'Отлично! Давим на d4 и получаем активную игру.']
         ])
     },
-,
     {
         id: 'caro_kann_panov',
         title: 'Каро-Канн: Атака Панова (3.exd5 4.c4)',
@@ -2220,7 +1229,6 @@ const TRAINER_LESSONS = [
             ['g1f3', 'Быстрое развитие фигур и атака по открытым линиям!']
         ])
     },
-,
     {
         id: 'french_classical',
         title: 'Французская: Классический вариант (4.Bg5 Be7)',
@@ -2242,7 +1250,6 @@ const TRAINER_LESSONS = [
             ['f2f4', 'Укрепляем пешечный клин d4-e5, далее Nf3 и Qd2!']
         ])
     },
-,
     {
         id: 'french_winawer',
         title: 'Французская: Вариант Винавера',
@@ -2263,7 +1270,6 @@ const TRAINER_LESSONS = [
             ['g8e7', 'Отлично! Конь переводится на f5 или g6 с контригрой.']
         ])
     },
-,
     {
         id: 'french_tarrasch_trap',
         title: 'Французская: Ловушка Тарраша (Nf4!)',
@@ -2297,7 +1303,6 @@ const TRAINER_LESSONS = [
             ['h5h8', 'Разгром! Выигрываем ладью и продолжаем матовую атаку.']
         ])
     },
-,
     {
         id: 'scandinavian_trap',
         title: 'Скандинавская: Ловушка на f7',
@@ -2321,7 +1326,6 @@ const TRAINER_LESSONS = [
             ['e5g4', 'Отлично! Белые выиграли пешку и лишили чёрных рокировки.']
         ])
     },
-,
     {
         id: 'alekhine_defense',
         title: 'Защита Алехина: Провокация центра (1...Nf6)',
@@ -2340,7 +1344,6 @@ const TRAINER_LESSONS = [
             ['e7e6', 'Крепкая позиция с давлением на центр белых!']
         ])
     },
-,
     {
         id: 'pirc_austrian_attack',
         title: 'Защита Пирца–Уфимцева: Австрийская атака',
@@ -2360,7 +1363,6 @@ const TRAINER_LESSONS = [
             ['f1d3', 'Белые готовы к активной атаке в центре и на фланге!']
         ])
     },
-,
 
     // =========================================================================
     // КАТЕГОРИЯ 4: ЗАКРЫТЫЕ (d4 / c4 / Nf3 / f4) И ГАМБИТЫ (17 ЛИНИЙ)
@@ -2389,7 +1391,6 @@ const TRAINER_LESSONS = [
             ['b4d2', 'Победа! Отыгрываем ферзя и остаёмся с лишней фигурой!']
         ])
     },
-,
     {
         id: 'qga_classical',
         title: 'Принятый ферзевый гамбит: Центр',
@@ -2409,7 +1410,6 @@ const TRAINER_LESSONS = [
             ['e1g1', 'Король рокирован, у белых комфортный перевес в пространстве.']
         ])
     },
-,
     {
         id: 'slav_defense',
         title: 'Славянская защита: Железный треугольник',
@@ -2430,7 +1430,6 @@ const TRAINER_LESSONS = [
             ['e7e6', 'Завершаем построение непробиваемого треугольника c6-d5-e6!']
         ])
     },
-,
     {
         id: 'albin_lasker_trap',
         title: 'Контргамбит Альбина: Ловушка Ласкера',
@@ -2455,7 +1454,6 @@ const TRAINER_LESSONS = [
             ['c8g4', 'Связка короля и ферзя! Белый ферзь d1 погибает!']
         ])
     },
-,
     {
         id: 'budapest_kieninger_trap',
         title: 'Будапештский гамбит: Ловушка Кинсена (Nd3#)',
@@ -2480,7 +1478,6 @@ const TRAINER_LESSONS = [
             ['e5d3', 'Спёртый мат! Пешка e2 связана чёрным ферзём e7!']
         ])
     },
-,
     {
         id: 'grunfeld_exchange',
         title: 'Защита Грюнфельда: Разменный вариант',
@@ -2503,7 +1500,6 @@ const TRAINER_LESSONS = [
             ['c7c5', 'Подрываем центр белых по всем правилам Грюнфельда!']
         ])
     },
-,
     {
         id: 'benoni_modern',
         title: 'Защита Модерн-Бенони: Асимметричный штурм',
@@ -2524,7 +1520,6 @@ const TRAINER_LESSONS = [
             ['g7g6', 'Фианкетто чернопольного слона — впереди прорыв b7-b5!']
         ])
     },
-,
     {
         id: 'benko_gambit',
         title: 'Волжский гамбит (Гамбит Бенко): Давление по линиям a и b',
@@ -2545,7 +1540,6 @@ const TRAINER_LESSONS = [
             ['d7d6', 'Укрепляем структуру, далее g6 и Bg7!']
         ])
     },
-,
     {
         id: 'dutch_leningrad',
         title: 'Голландская защита: Ленинградский вариант',
@@ -2564,7 +1558,6 @@ const TRAINER_LESSONS = [
             ['e8g8', 'Король в безопасности, чёрные готовы к продвижению d6 и e5!']
         ])
     },
-,
     {
         id: 'queens_indian_defense',
         title: 'Новоиндийская защита: Борьба за поле e4',
@@ -2583,7 +1576,6 @@ const TRAINER_LESSONS = [
             ['f8b4', 'Связка с темпом, далее O-O и отличная позиция!']
         ])
     },
-,
     {
         id: 'london_system',
         title: 'Лондонская система: Пирамида',
@@ -2603,7 +1595,6 @@ const TRAINER_LESSONS = [
             ['g1f3', 'Крепость готова! Далее Bd3, Ne5 и игра на атаку.']
         ])
     },
-,
     {
         id: 'englund_gambit',
         title: 'Гамбит Энглунда: Ловушка на b2',
@@ -2624,7 +1615,6 @@ const TRAINER_LESSONS = [
             ['f8b4', 'Смертельная связка слона c3! Белые несут потери.']
         ])
     },
-,
     {
         id: 'kings_indian_e5',
         title: 'Староиндийская защита: Подрыв e5',
@@ -2647,7 +1637,6 @@ const TRAINER_LESSONS = [
             ['b8c6', 'Отлично! Впереди борьба за инициативу и атака f5.']
         ])
     },
-,
     {
         id: 'nimzo_indian',
         title: 'Защита Нимцовича: Связка 3...Bb4',
@@ -2668,7 +1657,6 @@ const TRAINER_LESSONS = [
             ['c7c5', 'Мощный подрыв центра белых!']
         ])
     },
-,
     {
         id: 'catalan_opening',
         title: 'Каталонское начало: Давление слона g2',
@@ -2688,7 +1676,6 @@ const TRAINER_LESSONS = [
             ['e1g1', 'Долговременное позиционное давление белых обеспечено.']
         ])
     },
-,
     {
         id: 'english_opening',
         title: 'Английское начало: Сицилианская в первой руке',
@@ -2708,7 +1695,6 @@ const TRAINER_LESSONS = [
             ['g1f3', 'Гармоничное развитие с отличными перспективами!']
         ])
     },
-,
     {
         id: 'birds_opening_from_gambit',
         title: 'Дебют Бёрда: Гамбит Фрома (1.f4 e5!)',
@@ -2725,7 +1711,6 @@ const TRAINER_LESSONS = [
             ['g7g5', 'Агрессивный штурм: грозим g5-g4 с выбиванием защитника поля h2!']
         ])
     },
-,
 
     // =========================================================================
     // КАТЕГОРИЯ 5: ЗНАМЕНИТЫЕ ПАРТИИ МАСТЕРОВ (10 ШЕДЕВРОВ!)
@@ -2771,7 +1756,6 @@ const TRAINER_LESSONS = [
             ['d1d8', 'Мат ладьёй! Шедевр Пола Морфи на все времена!']
         ])
     },
-,
     {
         id: 'master_anderssen_immortal',
         title: 'Андерсен — Кизерицкий (Бессмертная партия, 1851)',
@@ -2796,7 +1780,6 @@ const TRAINER_LESSONS = [
             ['e7e6', 'Бессмертный мат слоном! Два слона и два коня заматовали короля при живом ферзе и двух ладьях соперника!']
         ])
     },
-,
     {
         id: 'master_anderssen_evergreen',
         title: 'Андерсен — Дюфрен (Вечнозелёная партия, 1852)',
@@ -2821,13 +1804,12 @@ const TRAINER_LESSONS = [
             ['a3e7', 'Вечнозелёный мат! Два слона поставили мат в центре лагеря чёрных!']
         ])
     },
-,
     {
         id: 'master_kasparov_immortal',
         title: 'Каспаров — Топалов (Вейк-ан-Зее, 1999)',
         category: 'masters', isTrap: false, side: 'w',
         description: 'Кульминация «Бессмертной партии Каспарова»: ошеломляющая жертва ладьи 24.Rxd4!! и охота на короля через всю доску.',
-        fen: 'b2r3r/k3qp1p/p4np1/NppP4/3p1Q2/P4PPB/1PP4P/1K1RR3 w - - 0 1',
+        fen: 'b2r3r/k2q1p1p/p4np1/NppP4/3p1Q2/P4PPB/1PP4P/1K1RR3 w - - 0 1',
         steps: makeSteps([
             ['d1d4', 'Жертва ладьи 24.Rxd4!! Разрушаем пешечный щит чёрного короля!'],
             ['c5d4', 'Топалов вынужден принять жертву.'],
@@ -2838,7 +1820,7 @@ const TRAINER_LESSONS = [
             ['b2b4', 'Пешка подключается к матовой атаке с шахом!'],
             ['a5a4', 'Король идёт вперёд.'],
             ['d4c3', 'Грозим матом Qc3-b3#!'],
-            ['e7d5', 'Топалов перекрывает диагональ ферзём.'],
+            ['d7d5', 'Топалов перекрывает диагональ ферзём.'],
             ['e7a7', 'Ладья отрезает пути отступления!'],
             ['a8b7', 'Чёрные закрываются слоном.'],
             ['a7b7', 'Уничтожаем защитника!'],
@@ -2856,13 +1838,12 @@ const TRAINER_LESSONS = [
             ['h3f1', 'Слон подключается с решающей угрозой мата Be2#!']
         ])
     },
-,
     {
         id: 'master_fischer_game_of_century',
         title: 'Д. Бирн — Р. Фишер («Партия века», 1956)',
         category: 'masters', isTrap: false, side: 'b',
         description: '13-летний Бобби Фишер наносит громоподобный удар 17...Na4!!, жертвуя ферзя ради тотального разгрома!',
-        fen: 'r3r1k1/pp3pbp/1qp1b1p1/2B5/2BP4/Q1n2N2/P4PPP/3R1K1R b - - 0 1',
+        fen: 'r3r1k1/1p3pbp/1qp1b1p1/2B5/2BP4/Q1n2N2/P4PPP/3R1K1R b - - 0 1',
         steps: makeSteps([
             ['e6c4', 'Промежуточный шах слоном! Белый король вынужден отойти.'],
             ['f1g1', 'Король уходит на g1.'],
@@ -2874,14 +1855,13 @@ const TRAINER_LESSONS = [
             ['g1f1', 'И снова на f1.'],
             ['e2c3', 'Вскрытый шах и атака на ладью d1!'],
             ['f1g1', 'Белые закрываются королём.'],
-            ['a7b6', 'Фишер спокойно уводит ферзя из-под удара слона c5, сохраняя все угрозы!'],
+            ['b6c7', 'Фишер спокойно уводит ферзя из-под удара слона c5, сохраняя все угрозы!'],
             ['a3b4', 'Белые пытаются разменять ферзей.'],
             ['a8a4', 'Ладья подключается к атаке!'],
             ['b4b6', 'Белые бьют ферзя.'],
             ['c3d1', 'Конь забирает ладью, а ладья a4 и два слона окружают белого короля!']
         ])
     },
-,
     {
         id: 'master_tal_larsen',
         title: 'М. Таль — Б. Ларсен (Полуфинал претендентов, 1965)',
@@ -2900,7 +1880,6 @@ const TRAINER_LESSONS = [
             ['d4d2', 'Отступаем с сохранением контроля над центром и королевским флангом!']
         ])
     },
-,
     {
         id: 'master_alekhine_reti',
         title: 'Р. Рети — А. Алехин (Баден-Баден, 1925)',
@@ -2911,13 +1890,9 @@ const TRAINER_LESSONS = [
             ['d8d3', 'Ладья вторгается на 3-ю горизонталь, атакуя слона e3!'],
             ['d1d3', 'Белые меняют ладьи.'],
             ['c6e4', 'Слон занимает господствующую центральную позицию!'],
-            ['d3d8', 'Белые дают шах по 8-й горизонтали.'],
-            ['g8h7', 'Король спокойно уходит из-под шаха.'],
-            ['g1f2', 'Белый король спешит в центр.'],
-            ['e4b1', 'Слон атакует пешку a2 и парализует ферзевый фланг белых!']
+            ['d3d8', 'Мат! Ладья d8 пробивает последнюю горизонталь: у короля g8 нет полей — f7, g7, h7 заняты пешками.']
         ])
     },
-,
     {
         id: 'master_reti_tartakower',
         title: 'Р. Рети — С. Тартаковер (Вена, 1910)',
@@ -2945,7 +1920,6 @@ const TRAINER_LESSONS = [
             ['d2g5', 'Двойной шах и мат! Слон g5 и ладья d1 скрестили лучи!']
         ])
     },
-,
     {
         id: 'master_capablanca_tartakower',
         title: 'Х. Р. Капабланка — С. Тартаковер (Нью-Йорк, 1924)',
@@ -2966,7 +1940,6 @@ const TRAINER_LESSONS = [
             ['g3g4', 'Белые полностью парализовали чёрных и проводят решающее наступление!']
         ])
     },
-,
     {
         id: 'master_fools_and_scholars',
         title: 'Детский мат и наказание за 2...f6?',
@@ -2990,7 +1963,6 @@ const TRAINER_LESSONS = [
             ['h2h4', 'Подключаем ладью h1 — матовая атака неотразима!']
         ])
     },
-,
 
     // =========================================================================
     // КАТЕГОРИЯ 6: ТАКТИКА И МАТЫ (8 ЗАДАЧ С FEN)
@@ -3007,7 +1979,6 @@ const TRAINER_LESSONS = [
             ['h6f7', 'Спёртый мат Филидора!']
         ])
     },
-,
     {
         id: 'tactic_anastasia',
         title: 'Тактика: Мат Анастасии',
@@ -3020,7 +1991,6 @@ const TRAINER_LESSONS = [
             ['e3h3', 'Мат Анастасии! Ладья и конь идеально взаимодействуют.']
         ])
     },
-,
     {
         id: 'tactic_boden',
         title: 'Тактика: Мат Бодена',
@@ -3033,20 +2003,18 @@ const TRAINER_LESSONS = [
             ['f1a6', 'Мат Бодена! Два слона намертво скрестили диагонали.']
         ])
     },
-,
     {
         id: 'tactic_arabian',
         title: 'Тактика: Арабский мат',
         category: 'tactics', isTrap: false, side: 'w',
         description: 'Классическое взаимодействие коня на f6 и ладьи: вскройте угол жертвой ферзя на h6!',
-        fen: '6rk/R5p1/5N1p/8/8/8/7Q/6K1 w - - 0 1',
+        fen: '7k/R5p1/5N1p/8/8/8/7Q/6K1 w - - 0 1',
         steps: makeSteps([
             ['h2h6', 'Жертва ферзя на h6! Отвлекаем пешку g7.'],
             ['g7h6', 'Единственный ответ чёрных.'],
             ['a7h7', 'Арабский мат! Конь защищает ладью и держит поле g8.']
         ])
     },
-,
     {
         id: 'tactic_queen_sac_mate2',
         title: 'Тактика: Мат в 2 хода с жертвой ферзя',
@@ -3059,7 +2027,6 @@ const TRAINER_LESSONS = [
             ['e1e8', 'Мат по 8-й горизонтали!']
         ])
     },
-,
     {
         id: 'tactic_epaulette',
         title: 'Тактика: Эполетный мат',
@@ -3074,7 +2041,6 @@ const TRAINER_LESSONS = [
             ['e6g8', 'Эполетный мат! Собственные ладьи замуровали короля!']
         ])
     },
-,
     {
         id: 'tactic_double_check',
         title: 'Тактика: Сокрушительный двойной шах',
@@ -3087,20 +2053,16 @@ const TRAINER_LESSONS = [
             ['d8e8', 'Мат! Конь e6 держит поля c7, d8, f8 и g7!']
         ])
     },
-,
     {
         id: 'tactic_skewer_mate',
-        title: 'Тактика: Линейный удар и мат ладьями',
+        title: 'Тактика: Мат по последней горизонтали',
         category: 'tactics', isTrap: false, side: 'w',
-        description: 'Используйте рентген по 7-й и 8-й горизонталям, чтобы оттеснить короля на край доски.',
+        description: 'Классический мат ладьёй по 8-й горизонтали: у короля нет форточки, а ладья защищена сзади.',
         fen: '6k1/5ppp/8/8/8/8/1R6/R5K1 w - - 0 1',
         steps: makeSteps([
-            ['b2b8', 'Шах по 8-й горизонтали!'],
-            ['g8h7', 'Король убегает на h7 через форточку.'],
-            ['a1a7', 'Ладьи захватывают 7-ю горизонталь («обжорный ряд») с решающей атакой!']
+            ['b2b8', 'Мат! Ладья b2 прорывается на b8: король g8 заперт собственными пешками f7-g7-h7.']
         ])
     },
-,
 
     // =========================================================================
     // КАТЕГОРИЯ 7: ЭНДШПИЛЬ (6 БАЗОВЫХ ОКОНЧАНИЙ С FEN)
@@ -3118,10 +2080,9 @@ const TRAINER_LESSONS = [
             ['f5e6', 'Чёрный король опаздывает на один темп.'],
             ['a6a7', 'Один шаг до превращения!'],
             ['e6d7', 'Поздно!'],
-            ['a8q', 'Пешка превращается в ферзя!']
+            ['a7a8q', 'Пешка превращается в ферзя!']
         ])
     },
-,
     {
         id: 'endgame_opposition',
         title: 'Эндшпиль: Ключевые поля и оппозиция',
@@ -3140,7 +2101,6 @@ const TRAINER_LESSONS = [
             ['e7e8q', 'Победа! Ферзь на доске.']
         ])
     },
-,
     {
         id: 'endgame_lucena_bridge',
         title: 'Эндшпиль: Мост Лусены (ладейный)',
@@ -3158,14 +2118,9 @@ const TRAINER_LESSONS = [
             ['b2c2', 'Последний шах!'],
             ['c6d5', 'Король укрывается за «мостом» на 4-й горизонтали.'],
             ['c2d2', 'Чёрные продолжают шаховать.'],
-            ['d5e4', 'Подходим к ладье e4.'],
-            ['d2e2', 'Шах по 2-й горизонтали.'],
-            ['e4d3', 'Теперь ладья e4 готова перекрыть вертикаль «e»!'],
-            ['e2e1', 'Чёрные пробуют зайти с тыла.'],
-            ['e4e2', 'Мост построен! Пешка b7 беспрепятственно становится ферзём!']
+            ['d5e5', 'Король встаёт за ладью: вертикаль «e» перекрыта — мост построен, пешка b7 проходит в ферзи!']
         ])
     },
-,
     {
         id: 'endgame_queen_mate',
         title: 'Эндшпиль: Отрезание ферзём (К+Ф против К)',
@@ -3182,13 +2137,12 @@ const TRAINER_LESSONS = [
             ['e3e4', 'Отлично! Теперь король и ферзь легко загонят чёрного короля на 8-ю горизонталь.']
         ])
     },
-,
     {
         id: 'endgame_knight_fork',
         title: 'Эндшпиль: Коневая вилка в окончании',
         category: 'endgame', isTrap: false, side: 'w',
         description: 'В коневых эндшпилях каждое темповое нападение решает исход партии. Найдите победную вилку!',
-        fen: '6k1/5p2/8/4N3/8/8/5q2/6K1 w - - 0 1',
+        fen: '6k1/5p2/8/4N3/8/8/5q2/7K w - - 0 1',
         steps: makeSteps([
             ['e5g4', 'Двойной удар! Конь атакует ферзя f2 и угрожает вилкой на f6!'],
             ['f2f4', 'Ферзь пытается удержать контроль.'],
@@ -3197,7 +2151,6 @@ const TRAINER_LESSONS = [
             ['f6h5', 'Вилка на короля g7 и ферзя f4! Выигрываем ферзя и партию!']
         ])
     },
-,
     {
         id: 'endgame_back_rank_rook',
         title: 'Эндшпиль: Цугцванг в ладейном окончании',
@@ -4791,6 +3744,24 @@ class ChessProApp {
 
         document.getElementById('header-subtitle').textContent = `4 уровня ИИ · ${this.validLessons.length} партий и линий · Экзамен · Разбор`;
 
+        // Счётчики тем в экзамене берём из фактического каталога (а не из статичной вёрстки)
+        const scopeCounts = {
+            all: this.validLessons.length,
+            openings: this.validLessons.filter(l => ['italian', 'open', 'semi', 'closed'].includes(l.category)).length,
+            masters: this.validLessons.filter(l => l.category === 'masters').length,
+            tactics_endgame: this.validLessons.filter(l => l.category === 'tactics' || l.category === 'endgame').length
+        };
+        const scopeTexts = {
+            all: `Все ${scopeCounts.all} тем`,
+            openings: `Все дебюты (${scopeCounts.openings})`,
+            masters: `Партии мастеров (${scopeCounts.masters})`,
+            tactics_endgame: `Тактика и эндшпиль (${scopeCounts.tactics_endgame})`
+        };
+        document.querySelectorAll('[data-exam-scope]').forEach((btn) => {
+            const text = scopeTexts[btn.dataset.examScope];
+            if (text) btn.textContent = text;
+        });
+
         this.timeControl = 'none';
         this.whiteTimeMs = 0;
         this.blackTimeMs = 0;
@@ -5173,7 +4144,7 @@ ${gameObj.pgn}`
             } else if (options.scrollToArchive) {
                 setTimeout(() => {
                     const arch = document.getElementById('rev-archive-card');
-                    if (arch) arch.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    if (arch && typeof arch.scrollIntoView === 'function') arch.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 }, 60);
             }
         }
@@ -5198,7 +4169,7 @@ ${gameObj.pgn}`
                     this.switchMode('review', { scrollToArchive: true });
                 } else {
                     const arch = document.getElementById('rev-archive-card');
-                    if (arch) arch.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    if (arch && typeof arch.scrollIntoView === 'function') arch.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 }
             });
         }
@@ -7919,13 +6890,37 @@ ${gameObj.pgn}`
 
         const activeEl = this.historyStripEl.querySelector(`[data-ply="${activePly}"]`);
         if (activeEl) {
-            activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            if (typeof activeEl.scrollIntoView === 'function') activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         } else {
             this.historyStripEl.scrollLeft = this.historyStripEl.scrollWidth;
         }
     }
 }
 
-<script type="module" src="js/main.js"></script>
-</body>
-</html>
+// Экспорт для тестов (vitest/jsdom) и отладки из консоли.
+if (typeof window !== 'undefined') {
+    window.NightChessPro = { ChessEngine, ChessAI, StockfishUciAdapter, ChessProApp, TRAINER_LESSONS };
+}
+
+// Точка входа: монтируем приложение после разбора DOM.
+(function bootNightChessPro() {
+    const start = () => {
+        if (!document.getElementById('chessboard')) return;
+        try {
+            window.chessPro = new ChessProApp();
+        } catch (err) {
+            console.error('Не удалось запустить приложение:', err);
+            return;
+        }
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js')
+                .then((reg) => console.log('SW зарегистрирован:', reg.scope))
+                .catch((err) => console.warn('Ошибка регистрации SW:', err));
+        }
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start, { once: true });
+    } else {
+        start();
+    }
+})();

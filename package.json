@@ -1,15 +1,17 @@
 {
   "name": "night-chess-pro",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Ночные Шахматы Pro — офлайн и онлайн тренажёр с Stockfish",
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview",
-    "lint": "eslint --ext .js www/js/ www/css/ www/index.html --fix",
+    "lint": "eslint www/sw.js www/js/app.js",
     "test": "vitest run",
-    "cap:sync": "npx cap sync android"
+    "cap:sync": "npx cap sync android",
+    "test:watch": "vitest",
+    "format": "prettier --write \"www/**/*.{js,css,html}\" \"tests/**/*.js\""
   },
   "dependencies": {
     "@capacitor/android": "^6.1.2",

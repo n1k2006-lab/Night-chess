@@ -1,4 +1,4 @@
-import { storage } from '../www/js/storage.js';
+import { storage } from '../www/js/legacy/storage.js';
 
 describe('LocalStorage', () => {
   beforeEach(() => {
