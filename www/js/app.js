@@ -3329,10 +3329,11 @@ class ChessAI {
  * ============================================================================
  */
 class StockfishUciAdapter {
-    constructor(engine, fallbackAi, onStatusChange = null) {
+    constructor(engine, fallbackAi, onStatusChange = null, onLiveEval = null) {
         this.engine = engine;
         this.fallbackAi = fallbackAi;
         this.onStatusChange = onStatusChange;
+        this.onLiveEval = onLiveEval || null;
         this.worker = null;
         this.ready = false;
         this.modeLabel = 'Офлайн ИИ (встроенный)';
@@ -3342,7 +3343,15 @@ class StockfishUciAdapter {
         this.latestMate = null;
         this.latestPvMove = null;
         this.latestPvLine = [];
+        this.latestDepth = 0;
+        this.lastSearchSide = null;
         this.initPromise = this.initWorker();
+    }
+
+    notifyLiveEval() {
+        if (typeof this.onLiveEval === 'function') {
+            this.onLiveEval();
+        }
     }
 
     notifyStatus(label, isStockfish) {
@@ -3359,10 +3368,12 @@ class StockfishUciAdapter {
         }
 
         const isOffline = navigator.onLine === false;
+        const wasmSupported = typeof WebAssembly !== 'undefined';
+        const local = wasmSupported ? './stockfish.wasm.js' : './stockfish.js';
         const candidates = isOffline
-            ? ['./stockfish.js']
+            ? [local]
             : [
-                './stockfish.js',
+                local,
                 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js',
                 'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js'
             ];
@@ -3394,7 +3405,7 @@ class StockfishUciAdapter {
                 }
             };
 
-            const timer = setTimeout(() => done(false), 3000);
+            const timer = setTimeout(() => done(false), 8000);
 
             try {
                 if (/^https?:\/\//i.test(url)) {
@@ -3459,6 +3470,11 @@ class StockfishUciAdapter {
 
     handleUciLine(line) {
         if (line.startsWith('info ')) {
+            const depthMatch = line.match(/\bdepth\s+(\d+)/);
+            if (depthMatch) {
+                this.latestDepth = parseInt(depthMatch[1], 10);
+            }
+
             const cpMatch = line.match(/\bscore\s+cp\s+(-?\d+)/);
             const mateMatch = line.match(/\bscore\s+mate\s+(-?\d+)/);
             const pvMatch = line.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?(?:\s+[a-h][1-8][a-h][1-8][qrbn]?)*)/);
@@ -3475,6 +3491,7 @@ class StockfishUciAdapter {
                 this.latestPvLine = pvList;
                 this.latestPvMove = pvList[0] || null;
             }
+            this.notifyLiveEval();
             return;
         }
 
@@ -3535,6 +3552,8 @@ class StockfishUciAdapter {
         }
         const moves = legalMoves || this.engine.getLegalMoves(sideColor);
         if (moves.length === 0) return { move: null, evalWhiteCp: 0, pvLine: [], engineSource: 'none' };
+
+        this.lastSearchSide = fen.split(/\s+/)[1] || sideColor;
 
         if (useBook && difficulty >= 2 && this.engine.history.length <= 5) {
             const bookMove = this.fallbackAi.getBookMove(sideColor);
@@ -3636,7 +3655,7 @@ class ChessProApp {
                     ? 'text-[10px] text-emerald-400 font-semibold'
                     : 'text-[10px] text-amber-300/90 font-medium';
             }
-        });
+        }, () => this._onEngineLiveEval());
 
         // Валидация всех 66 уроков при инициализации
         this.validLessons = this.validateAllLessons(TRAINER_LESSONS);
@@ -3732,6 +3751,11 @@ class ChessProApp {
         this.dragSourceSquare = null;
         this.pointerDrag = null;
         this.suppressClicksUntil = 0;
+        this.lastEvalWhite = null;
+        this.lastEvalAt = 0;
+        this.lastEvalPv = [];
+        this.lastEvalDepth = 0;
+        this._lastEvalUiAt = 0;
 
         // Защита таймеров
         this.activeTimer = null;
@@ -4658,6 +4682,8 @@ ${gameObj.pgn}`
 
         if (this.engine.turn !== this.playerColor) {
             this.triggerAiTurn();
+        } else {
+            this.refreshPlayEval();
         }
         return true;
     }
@@ -4689,6 +4715,7 @@ ${gameObj.pgn}`
 
         this.updatePlayerLabels();
         this.renderAll();
+        this.refreshPlayEval();
 
         this.manualGameOver = null;
         this.setupClocksForNewGame();
@@ -4921,6 +4948,10 @@ ${gameObj.pgn}`
 
         if (this.engine.turn !== this.playerColor && !this.engine.getGameStatus().over) {
             this.triggerAiTurn();
+        }
+
+        if (this.engine.turn === this.playerColor) {
+            this.refreshPlayEval();
         }
     }
 
@@ -6657,6 +6688,10 @@ ${gameObj.pgn}`
         if (!result.isGameOver && isPlayerMove && this.engine.turn !== this.playerColor) {
             this.triggerAiTurn();
         }
+
+        if (!result.isGameOver && this.engine.turn === this.playerColor) {
+            this.refreshPlayEval();
+        }
     }
 
     /* ========================================================================
@@ -6712,16 +6747,94 @@ ${gameObj.pgn}`
         };
     }
 
+    _onEngineLiveEval() {
+        const now = Date.now();
+        if (now - this._lastEvalUiAt < 150) return;
+        this._lastEvalUiAt = now;
+        if (this.mode !== 'play' && this.mode !== 'review') return;
+        this._applyLatestEval();
+        this.renderEvalBar();
+    }
+
+    _applyLatestEval() {
+        const sf = this.sfEngine;
+        if (sf && (sf.latestMate !== null || sf.latestEvalCp !== null)) {
+            const side = sf.lastSearchSide || this.engine.turn;
+            let white;
+            if (sf.latestMate !== null) {
+                const mate = side === 'w' ? sf.latestMate : -sf.latestMate;
+                white = mate > 0 ? 90000 : -90000;
+            } else {
+                white = side === 'w' ? sf.latestEvalCp : -sf.latestEvalCp;
+            }
+            this.lastEvalWhite = white;
+            this.lastEvalAt = Date.now();
+        }
+        if (sf && sf.latestDepth > 0) {
+            this.lastEvalDepth = sf.latestDepth;
+        }
+        if (sf && sf.latestPvLine.length) {
+            this.lastEvalPv = sf.latestPvLine.slice(0, 5);
+        }
+    }
+
+    sanLineFromUci(uciList, fen) {
+        if (!Array.isArray(uciList) || uciList.length === 0) return [];
+        const engine = new ChessEngine();
+        engine.loadFEN(fen);
+        const sans = [];
+        for (const uci of uciList) {
+            if (typeof uci !== 'string' || uci.length < 4) break;
+            const move = engine.findLegalMoveByAlgebraic(
+                uci.slice(0, 2),
+                uci.slice(2, 4),
+                uci[4] ? uci[4].toUpperCase() : null
+            );
+            if (!move) break;
+            sans.push(engine.buildSAN(move));
+            engine.makeMove(move);
+        }
+        return sans;
+    }
+
+    refreshPlayEval() {
+        if (this.mode !== 'play') return;
+        if (this.engine.turn !== this.playerColor) return;
+        if (this.isAiThinking || this.gameEndedRecorded || this.manualGameOver) return;
+        if (!this.sfEngine || !this.sfEngine.ready) return;
+        if (this.engine.getGameStatus().over) return;
+
+        const fen = this.engine.toFEN();
+        const side = this.engine.turn;
+        this.sfEngine.searchMove({
+            fen,
+            sideColor: side,
+            difficulty: this.difficulty,
+            useBook: false,
+            movetime: 400,
+            skipWaitInit: true
+        }).then(() => {
+            if (!this.sfEngine) return;
+            this._applyLatestEval();
+            this.renderEvalBar();
+        });
+    }
+
     renderEvalBar() {
         const { state } = this.getDisplayedState();
-        const whiteCp = (this.mode === 'review' && this.reviewSandboxEngine && typeof this.reviewSandboxEvalCp === 'number')
-            ? this.reviewSandboxEvalCp
-            : this.ai.evaluateBoard(state.board, 'w');
-        const whitePawns = whiteCp / 100;
 
+        let whiteCp;
+        if (this.mode === 'review' && this.reviewSandboxEngine && typeof this.reviewSandboxEvalCp === 'number') {
+            whiteCp = this.reviewSandboxEvalCp;
+        } else if (this.mode === 'play' && this.lastEvalAt && (Date.now() - this.lastEvalAt) < 8000 && Number.isFinite(this.lastEvalWhite)) {
+            whiteCp = this.lastEvalWhite;
+        } else {
+            whiteCp = this.ai.evaluateBoard(state.board, 'w');
+        }
+
+        const whitePawns = whiteCp / 100;
         const pct = 50 + 50 * Math.tanh(whitePawns / 4.2);
         const clampedPct = Math.max(4, Math.min(96, pct));
-
         document.getElementById('eval-white-bar').style.width = `${clampedPct.toFixed(1)}%`;
 
         let label = '0.0';
@@ -6731,6 +6844,29 @@ ${gameObj.pgn}`
             label = (whitePawns > 0 ? '+' : '') + whitePawns.toFixed(1);
         }
         document.getElementById('eval-score-text').textContent = label;
+
+        const infoLine = document.getElementById('eval-info-line');
+        const depthEl = document.getElementById('eval-depth-text');
+        const pvEl = document.getElementById('eval-pv-text');
+        if (!infoLine || !depthEl || !pvEl) return;
+
+        const freshLive = this.mode === 'play' && this.lastEvalAt && (Date.now() - this.lastEvalAt) < 8000 && this.lastEvalDepth > 0;
+        if (!freshLive) {
+            infoLine.classList.add('hidden');
+            return;
+        }
+
+        depthEl.textContent = `d${this.lastEvalDepth}`;
+        let pvText = '';
+        if (this.lastEvalPv.length) {
+            try {
+                pvText = this.sanLineFromUci(this.lastEvalPv, this.engine.toFEN()).slice(0, 5).join(' ');
+            } catch (e) {
+                pvText = '';
+            }
+        }
+        pvEl.textContent = pvText;
+        infoLine.classList.remove('hidden');
     }
 
     renderHintArrow() {

@@ -1,0 +1,5 @@
+www/stockfish.js
+www/stockfish.wasm
+www/stockfish.wasm.js
+dist/
+node_modules/

@@ -6,7 +6,7 @@
  * кэширование сводится к precache локальных файлов и runtime-кэшу статики.
  */
 
-const CACHE_VERSION = 'night-chess-pro-v1.0.5';
+const CACHE_VERSION = 'night-chess-pro-v1.0.6';
 
 const FONT_FILES = [
   './assets/fonts/inter-cyrillic-ext-wght-normal.woff2',
@@ -26,6 +26,8 @@ const PRECACHE = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './sw.js',
+  './stockfish.wasm.js',
+  './stockfish.wasm',
   ...FONT_FILES,
 ];
 
